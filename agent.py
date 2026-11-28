@@ -52,6 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--watch", action="store_true", help="continuously watch inbox for changes")
     ap.add_argument("--interval", type=float, default=10.0, help="watch poll interval in seconds")
     ap.add_argument("--serve", action="store_true", help="start live Control Room & Quiz UI")
+    ap.add_argument("--gui", action="store_true", help="start Control Room + Watch daemon and open browser")
     ap.add_argument("--port", type=int, default=8765, help="dashboard port (default: 8765)")
     ap.add_argument("--force", action="store_true", help="ignore incremental SHA-256 cache")
     ap.add_argument("--no-pack", action="store_true", help="skip LLM pack generation")
@@ -70,9 +71,10 @@ def main(argv: list[str] | None = None) -> int:
         start_date=args.start_date,
         max_steps=args.max_steps,
         mark_done=args.mark_done,
-        watch=args.watch,
+        watch=args.watch or args.gui,
         watch_interval=args.interval,
-        serve=args.serve,
+        serve=args.serve or args.gui,
+        gui=args.gui,
         port=args.port,
         force=args.force,
         no_pack=args.no_pack,

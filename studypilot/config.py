@@ -47,6 +47,7 @@ class RunConfig:
     watch: bool = False
     watch_interval: float = 10.0
     serve: bool = False
+    gui: bool = False
     port: int = 8765
     force: bool = False
     no_pack: bool = False

@@ -238,6 +238,14 @@ class StudyStore:
             ).fetchall()
         return [dict(r) for r in rows]
 
+    def get_all_clean_notes(self) -> str:
+        """Return concatenated sanitised notes from SQLite for grounded RAG chat."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT subject, clean_text FROM ingested_files WHERE status = 'ok' ORDER BY subject ASC"
+            ).fetchall()
+        return "\n\n".join(f"# {r['subject']}\n{r['clean_text']}" for r in rows if r["clean_text"])
+
     # ---- run history --------------------------------------------------
     def start_run(self, run_id: str) -> None:
         now = time.strftime("%Y-%m-%dT%H:%M:%S%z")
