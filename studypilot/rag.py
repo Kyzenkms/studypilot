@@ -167,35 +167,23 @@ def retrieve_context(
 
 
 def assess_query_coverage(notes: str, question: str) -> dict[str, object]:
-    """Check if a student's question is ambiguous or poorly covered by the notes."""
+    """Check if a student's question has usable keywords and find matching note sections."""
     q_tokens = tokenize(question)
     chunks = chunk_notes(notes)
-    if not chunks or not q_tokens:
+    if not q_tokens:
         return {
             "needs_clarification": True,
-            "reason": "Your question is too brief to match a specific topic in your notes.",
+            "reason": "Your question has no searchable keywords.",
             "candidates": [],
         }
+    if not chunks:
+        return {"needs_clarification": False, "reason": "general", "candidates": []}
     index = BM25Index(chunks)
     ranked = index.search(question, top_k=5)
-    top_score = ranked[0][1] if ranked else 0.0
     matched_sections: list[str] = []
     for ch, sc in ranked:
         if sc > 0.5 and ch.section not in matched_sections:
             matched_sections.append(ch.section)
-
-    if top_score < 0.8:
-        return {
-            "needs_clarification": True,
-            "reason": "Your ingested notes have thin or no direct match for that phrasing.",
-            "candidates": matched_sections[:3],
-        }
-    if len(q_tokens) <= 2 and len(matched_sections) >= 3:
-        return {
-            "needs_clarification": True,
-            "reason": "That short query matches multiple different sections in your notes.",
-            "candidates": matched_sections[:4],
-        }
     return {"needs_clarification": False, "reason": "ok", "candidates": matched_sections[:3]}
 
 
