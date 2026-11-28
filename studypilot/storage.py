@@ -5,6 +5,7 @@ import hashlib
 import json
 import sqlite3
 import time
+import uuid
 from contextlib import contextmanager
 from datetime import date, timedelta
 from pathlib import Path
@@ -84,6 +85,26 @@ class StudyStore:
                     total INTEGER NOT NULL,
                     score_pct REAL NOT NULL,
                     created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS chat_sessions (
+                    id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    subject_filter TEXT DEFAULT '',
+                    mode TEXT DEFAULT 'hybrid',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS chat_messages (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    sources_json TEXT DEFAULT '[]',
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS workspace_settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
                 );
                 """
             )
@@ -247,13 +268,54 @@ class StudyStore:
             ).fetchall()
         return [dict(r) for r in rows]
 
-    def get_all_clean_notes(self) -> str:
+    def get_all_clean_notes(self, subject: str | None = None) -> str:
         """Return concatenated sanitised notes from SQLite for grounded RAG chat."""
         with self._connect() as conn:
-            rows = conn.execute(
-                "SELECT subject, clean_text FROM ingested_files WHERE status = 'ok' ORDER BY subject ASC"
-            ).fetchall()
+            if subject:
+                rows = conn.execute(
+                    "SELECT subject, clean_text FROM ingested_files WHERE status = 'ok' AND UPPER(subject) = UPPER(?) ORDER BY filename ASC",
+                    (subject,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT subject, clean_text FROM ingested_files WHERE status = 'ok' ORDER BY subject ASC"
+                ).fetchall()
         return "\n\n".join(f"# {r['subject']}\n{r['clean_text']}" for r in rows if r["clean_text"])
+
+    def prune_missing_files(self, active_filenames: list[str]) -> None:
+        """Remove cached file records that are no longer in the active inbox."""
+        keep = set(active_filenames)
+        with self._connect() as conn:
+            rows = conn.execute("SELECT filename FROM ingested_files").fetchall()
+            gone = [r["filename"] for r in rows if r["filename"] not in keep]
+            for name in gone:
+                conn.execute("DELETE FROM ingested_files WHERE filename = ?", (name,))
+
+    def list_ingested_files(self) -> list[dict[str, Any]]:
+        """List all indexed inbox files with metadata, traps removed, and text preview."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM ingested_files ORDER BY subject ASC, filename ASC"
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            srep = json.loads(r["sanitise_json"] or "{}")
+            out.append({
+                "filename": r["filename"],
+                "sha256": r["sha256"][:12],
+                "subject": r["subject"],
+                "status": r["status"],
+                "topics": json.loads(r["topics_json"] or "[]"),
+                "note_dates": json.loads(r["note_dates_json"] or "[]"),
+                "problems": json.loads(r["problems_json"] or "[]"),
+                "meta": json.loads(r["meta_json"] or "{}"),
+                "traps_removed": len(srep.get("lines_removed", [])),
+                "zw_removed": int(srep.get("zero_width_removed", 0)),
+                "clean_preview": (r["clean_text"] or "")[:2500],
+                "clean_chars": len(r["clean_text"] or ""),
+                "updated_at": r["updated_at"],
+            })
+        return out
 
     # ---- run history --------------------------------------------------
     def start_run(self, run_id: str) -> None:
@@ -328,3 +390,68 @@ class StudyStore:
             "avg_pct": round(float(agg["avg_pct"]), 1) if agg else 0.0,
             "recent": [dict(r) for r in rows],
         }
+
+    # ---- multi-turn chat sessions & workspace settings ----------------
+    def create_chat_session(
+        self, title: str = "New Study Chat", subject_filter: str = "", mode: str = "hybrid"
+    ) -> dict[str, Any]:
+        sid = uuid.uuid4().hex[:10]
+        now = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO chat_sessions (id, title, subject_filter, mode, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (sid, title[:80], subject_filter, mode, now, now),
+            )
+        return {"id": sid, "title": title[:80], "subject_filter": subject_filter, "mode": mode, "created_at": now, "updated_at": now}
+
+    def list_chat_sessions(self, limit: int = 25) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM chat_sessions ORDER BY updated_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def add_chat_message(
+        self, session_id: str, role: str, content: str, sources: list[dict[str, Any]] | None = None
+    ) -> None:
+        now = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO chat_messages (session_id, role, content, sources_json, created_at) VALUES (?, ?, ?, ?, ?)",
+                (session_id, role, content, json.dumps(sources or []), now),
+            )
+            if role == "user":
+                conn.execute(
+                    "UPDATE chat_sessions SET updated_at = ?, title = CASE WHEN title = 'New Study Chat' THEN ? ELSE title END WHERE id = ?",
+                    (now, content[:48], session_id),
+                )
+            else:
+                conn.execute("UPDATE chat_sessions SET updated_at = ? WHERE id = ?", (now, session_id))
+
+    def get_chat_messages(self, session_id: str, limit: int = 40) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT role, content, sources_json, created_at FROM chat_messages WHERE session_id = ? ORDER BY id ASC LIMIT ?",
+                (session_id, limit),
+            ).fetchall()
+        out = []
+        for r in rows:
+            out.append({
+                "role": r["role"],
+                "content": r["content"],
+                "sources": json.loads(r["sources_json"] or "[]"),
+                "created_at": r["created_at"],
+            })
+        return out
+
+    def set_setting(self, key: str, value: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO workspace_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, value),
+            )
+
+    def get_settings(self) -> dict[str, str]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT key, value FROM workspace_settings").fetchall()
+        return {r["key"]: r["value"] for r in rows}

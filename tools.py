@@ -252,6 +252,34 @@ class Toolbox:
         os.replace(tmp, target)
         return target
 
+    def save_inbox_file(self, filename: str, raw: bytes) -> Path:
+        """Safely store an uploaded/created note inside the sandboxed inbox."""
+        clean_name = Path(filename.replace("\\", "/")).name.strip()
+        if not clean_name or clean_name in {".", "..", "STOP"} or clean_name.startswith("."):
+            raise NoteError(f"invalid filename: {filename!r}")
+        if len(raw) > MAX_NOTE_BYTES:
+            raise NoteError(f"file exceeds {MAX_NOTE_BYTES // (1024 * 1024)} MB limit")
+        self.inbox.mkdir(parents=True, exist_ok=True)
+        target = (self.inbox / clean_name).resolve()
+        if self.inbox not in target.parents:
+            raise NoteError(f"refused: write outside inbox ({clean_name})")
+        tmp = target.with_suffix(target.suffix + ".tmp")
+        tmp.write_bytes(raw)
+        os.replace(tmp, target)
+        return target
+
+    def archive_inbox_file(self, filename: str) -> Path:
+        """Move an inbox file into .archived/ (preserves never-delete invariant)."""
+        clean_name = Path(filename.replace("\\", "/")).name.strip()
+        src = (self.inbox / clean_name).resolve()
+        if self.inbox not in src.parents or not src.is_file():
+            raise NoteError(f"file not found in inbox: {clean_name}")
+        arch_dir = self.inbox / ".archived"
+        arch_dir.mkdir(parents=True, exist_ok=True)
+        dst = (arch_dir / f"{int(time.time())}_{clean_name}").resolve()
+        os.replace(src, dst)
+        return dst
+
     # ---- model ------------------------------------------------------
     _last_call = 0.0
 

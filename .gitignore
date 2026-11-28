@@ -226,3 +226,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# StudyPilot runtime workspace & demo outputs (preserve .gitkeep)
+inbox/*
+!inbox/.gitkeep
+inbox/.archived/
+output/*
+!output/.gitkeep
+demo-run/
+demo-live-out/

@@ -116,6 +116,7 @@ class StudyPilotEngine:
 
         files = self.box.list_inbox()
         note_files = [f for f in files if f.name != "STOP"]
+        self.store.prune_missing_files([f.name for f in note_files])
         monitor.update(phase="ingesting", files_total=len(note_files))
         if not step("inbox_listed", files=[f.name for f in files]):
             return finish(3, "killed", {})
@@ -246,6 +247,8 @@ class StudyPilotEngine:
 
         # ---- exam dates: the user's word outranks the notes ---------------
         monitor.update(phase="resolving_dates", current_file=None)
+        saved_settings = self.store.get_settings()
+        eff_exam_dates = self.cfg.exam_dates or saved_settings.get("exam_dates") or None
         exam = None
         exam_source = None
         if self.cfg.exam_date:
@@ -255,8 +258,10 @@ class StudyPilotEngine:
             else:
                 exam_source = "given by you"
         exam_dates: dict[str, date] = {}
-        if self.cfg.exam_dates:
-            for pair in self.cfg.exam_dates.split(","):
+        if eff_exam_dates:
+            for pair in eff_exam_dates.split(","):
+                if not pair.strip():
+                    continue
                 name, _, when = pair.partition("=")
                 parsed = safety.parse_date(when.strip())
                 if parsed is None:

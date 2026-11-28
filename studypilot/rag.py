@@ -136,6 +136,61 @@ class BM25Index:
         return scored[:top_k]
 
 
+def retrieve_detailed(
+    notes: str,
+    query: str,
+    char_budget: int | None = None,
+    top_k: int = 8,
+) -> dict[str, object]:
+    """Return retrieved context plus per-chunk metadata & budget usage for context inspection."""
+    budget = char_budget or int(os.environ.get("RAG_CHAR_BUDGET", "6000"))
+    chunks = chunk_notes(notes)
+    if not chunks:
+        ctx = notes[:budget]
+        return {
+            "context": ctx,
+            "chunks": [],
+            "total_chunks": 0,
+            "selected_chunks": 0,
+            "used_chars": len(ctx),
+            "budget_chars": budget,
+        }
+
+    index = BM25Index(chunks)
+    ranked = index.search(query, top_k=max(top_k, 8))
+    selected: list[tuple[NoteChunk, float]] = []
+    used = 0
+    for ch, sc in ranked:
+        block = f"[{ch.section} | chunk {ch.chunk_id}]\n{ch.text}"
+        if used + len(block) + 2 > budget and selected:
+            continue
+        selected.append((ch, sc))
+        used += len(block) + 2
+        if used >= budget:
+            break
+
+    selected.sort(key=lambda item: item[0].chunk_id)
+    context = "\n\n".join(f"[{c.section} | chunk {c.chunk_id}]\n{c.text}" for c, _ in selected)[:budget]
+    meta_chunks = [
+        {
+            "chunk_id": c.chunk_id,
+            "section": c.section,
+            "score": round(sc, 2),
+            "chars": len(c.text),
+            "preview": c.text[:180],
+        }
+        for c, sc in selected
+    ]
+    return {
+        "context": context,
+        "chunks": meta_chunks,
+        "total_chunks": len(chunks),
+        "selected_chunks": len(selected),
+        "used_chars": len(context),
+        "budget_chars": budget,
+    }
+
+
 def retrieve_context(
     notes: str,
     topics: list[str],
@@ -143,27 +198,11 @@ def retrieve_context(
     top_k: int = 8,
 ) -> tuple[str, dict[str, int]]:
     """Retrieve the top-K BM25-ranked note chunks fitting within char_budget."""
-    budget = char_budget or int(os.environ.get("RAG_CHAR_BUDGET", "6000"))
-    chunks = chunk_notes(notes)
-    if not chunks:
-        return notes[:budget], {"total_chunks": 0, "selected_chunks": 0}
-
-    index = BM25Index(chunks)
-    ranked = index.search(" ".join(topics), top_k=max(top_k, len(topics) * 2))
-    selected: list[NoteChunk] = []
-    used = 0
-    for ch, _ in ranked:
-        block = f"[{ch.section} | chunk {ch.chunk_id}]\n{ch.text}"
-        if used + len(block) + 2 > budget and selected:
-            continue
-        selected.append(ch)
-        used += len(block) + 2
-        if used >= budget:
-            break
-
-    selected.sort(key=lambda c: c.chunk_id)
-    context = "\n\n".join(f"[{c.section} | chunk {c.chunk_id}]\n{c.text}" for c in selected)
-    return context[:budget], {"total_chunks": len(chunks), "selected_chunks": len(selected)}
+    res = retrieve_detailed(notes, " ".join(topics), char_budget=char_budget, top_k=max(top_k, len(topics) * 2))
+    return str(res["context"]), {
+        "total_chunks": int(res["total_chunks"]),
+        "selected_chunks": int(res["selected_chunks"]),
+    }
 
 
 def assess_query_coverage(notes: str, question: str) -> dict[str, object]:
