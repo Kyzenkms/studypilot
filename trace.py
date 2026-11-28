@@ -18,6 +18,9 @@ _SECRET_PATTERNS = [
     re.compile(r"(?i)(api[_-]?key|token|secret|password)\s*[:=]\s*\S+"),
     re.compile(r"AIza[0-9A-Za-z_\-]{20,}"),
     re.compile(r"sk-[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"AQ\.[0-9A-Za-z_\-]{20,}"),
+    re.compile(r"ghp_[0-9A-Za-z]{20,}"),
+    re.compile(r"xox[baprs]-[0-9A-Za-z\-]{10,}"),
 ]
 
 
