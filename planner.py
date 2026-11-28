@@ -77,6 +77,7 @@ def build_plan(
     exam_dates: dict[str, date],
     default_exam: date,
     priorities: dict[str, float] | None = None,
+    skip_dates: set[date] | None = None,
 ) -> list[dict]:
     """Day-by-day plan honouring each subject's own exam date.
 
@@ -97,8 +98,11 @@ def build_plan(
     days = [start + timedelta(days=i) for i in range(n_days)]
     per_day: dict[date, list[str]] = {d: [] for d in days}
     prio = priorities or {}
+    skipped = skip_dates or set()
     for subj, topics in subjects.items():
-        avail = [d for d in days if d < exams[subj]]
+        avail = [d for d in days if d < exams[subj] and d not in skipped]
+        if not avail:
+            avail = [d for d in days if d < exams[subj]]
         if not avail or not topics:
             continue
         study_days = avail[:-1] if len(avail) > 1 else avail

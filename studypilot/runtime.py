@@ -358,7 +358,13 @@ class StudyPilotEngine:
 
         monitor.update(phase="planning")
         priorities = self.store.get_priority_scores(today=start)
-        plan = planner.build_plan(subjects, start, resolved, exam, priorities=priorities)
+        done_days: set[date] = set()
+        for ds in progress.get("done_days", []):
+            try:
+                done_days.add(date.fromisoformat(str(ds)))
+            except ValueError:
+                pass
+        plan = planner.build_plan(subjects, start, resolved, exam, priorities=priorities, skip_dates=done_days)
         self.box.write_output("plan.md", planner.render_plan(plan, resolved, exam_source or "given"))
         self.box.write_output("study-plan.ics", export_ics(plan, resolved))
         progress["plan"] = plan

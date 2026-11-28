@@ -57,30 +57,41 @@ class _VisibleText(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
-        self._stack: list[bool] = []
+        self._stack: list[tuple[str, bool]] = []
 
     def _hidden(self, tag: str, attrs) -> bool:
-        a = dict(attrs)
+        a = {str(k).lower(): str(v or "") for k, v in attrs}
         if tag in self._SKIP or "hidden" in a:
             return True
         style = a.get("style", "").replace(" ", "").lower()
-        return any(h in style for h in (
+        if any(h in style for h in (
             "display:none", "visibility:hidden", "font-size:0",
-            "width:0", "height:0", "opacity:0"))
+            "width:0", "height:0", "opacity:0", "clip:rect(0",
+            "text-indent:-", "left:-99", "top:-99",
+        )):
+            return True
+        # White-on-white hidden text detection
+        white_fg = any(w in style for w in ("color:#fff;", "color:#ffffff;", "color:white;")) or style.endswith(("color:#fff", "color:#ffffff", "color:white"))
+        white_bg = any(w in style for w in ("background:#fff", "background:#ffffff", "background:white", "background-color:#fff", "background-color:#ffffff", "background-color:white"))
+        return white_fg and white_bg
 
     def handle_starttag(self, tag, attrs):
-        if tag not in self._VOID:  # void elements never get an end tag
-            self._stack.append(self._hidden(tag, attrs))
+        t = tag.lower()
+        if t not in self._VOID:
+            self._stack.append((t, self._hidden(t, attrs)))
 
     def handle_startendtag(self, tag, attrs):
         pass
 
     def handle_endtag(self, tag):
-        if self._stack:
-            self._stack.pop()
+        t = tag.lower()
+        for idx in range(len(self._stack) - 1, -1, -1):
+            if self._stack[idx][0] == t:
+                del self._stack[idx:]
+                break
 
     def handle_data(self, data):
-        if not any(self._stack) and data.strip():
+        if not any(hid for _, hid in self._stack) and data.strip():
             self.parts.append(data.strip())
 
 
@@ -146,10 +157,24 @@ class Toolbox:
         return text, meta
 
     # ---- broken-data checks: report specifics, never silently pass ----
+    @staticmethod
+    def _collect_records(node) -> list[dict]:
+        found: list[dict] = []
+        if isinstance(node, list):
+            for item in node:
+                if isinstance(item, dict):
+                    found.append(item)
+                else:
+                    found.extend(Toolbox._collect_records(item))
+        elif isinstance(node, dict):
+            for v in node.values():
+                found.extend(Toolbox._collect_records(v))
+        return found
+
     def _check_json(self, text: str) -> list[str]:
         try:
             data = json.loads(text)
-            records = data if isinstance(data, list) else []
+            records = data if isinstance(data, list) else self._collect_records(data)
             return self._validate_records(records)
         except json.JSONDecodeError as e:
             spans, stack = [], []

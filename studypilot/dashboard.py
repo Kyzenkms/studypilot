@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import json
 import os
 import secrets as _secrets
@@ -725,7 +726,11 @@ def serve_dashboard(cfg: RunConfig) -> int:
                 tr_file = output / "trace.jsonl"
                 status = json.loads(st_file.read_text(encoding="utf-8")) if st_file.exists() else {}
                 report = rep_file.read_text(encoding="utf-8") if rep_file.exists() else ""
-                questions_md = q_file.read_text(encoding="utf-8") if q_file.exists() else ""
+                questions_md = (
+                    q_file.read_text(encoding="utf-8")
+                    if q_file.exists() and status.get("status") == "awaiting_user"
+                    else ""
+                )
                 tail = tr_file.read_text(encoding="utf-8").splitlines()[-25:] if tr_file.exists() else []
                 ok_chain, cnt, msg = verify_trace_chain(tr_file)
                 self._json(200, {
@@ -831,10 +836,10 @@ def serve_dashboard(cfg: RunConfig) -> int:
 
             if path == "/api/files/upload":
                 try:
-                    raw_bytes = base64.b64decode(str(data.get("content_b64", "")), validate=False)
+                    raw_bytes = base64.b64decode(str(data.get("content_b64", "")), validate=True)
                     saved = box.save_inbox_file(str(data.get("filename", "")), raw_bytes)
                     self._json(200, {"ok": True, "filename": saved.name})
-                except NoteError as e:
+                except (NoteError, binascii.Error, ValueError) as e:
                     self._json(400, {"error": str(e)})
                 return
 
@@ -879,8 +884,7 @@ def serve_dashboard(cfg: RunConfig) -> int:
                 day_date = str(data.get("date", "")).strip()
                 run_cfg = RunConfig(inbox=inbox, output=output, mark_done=day_date, no_pack=True)
                 StudyPilotEngine(run_cfg).run_once()
-                # Trigger full reshuffle run immediately
-                reshuffle_cfg = RunConfig(inbox=inbox, output=output, exam_date=cfg.exam_date, exam_dates=cfg.exam_dates, no_pack=True)
+                reshuffle_cfg = RunConfig(inbox=inbox, output=output, exam_date=cfg.exam_date, exam_dates=cfg.exam_dates, start_date=cfg.start_date, no_pack=True)
                 StudyPilotEngine(reshuffle_cfg).run_once()
                 self._json(200, {"ok": True, "marked": day_date})
                 return
@@ -959,7 +963,10 @@ def serve_dashboard(cfg: RunConfig) -> int:
                 sid = str(data.get("session_id", "")).strip() or store.create_chat_session()["id"]
                 subj_filter = str(data.get("subject_filter", "")).strip() or None
                 mode = str(data.get("mode", "hybrid"))
-                budget = int(data.get("budget", 6000) or 6000)
+                try:
+                    budget = max(500, min(32000, int(data.get("budget", 6000) or 6000)))
+                except (TypeError, ValueError):
+                    budget = 6000
 
                 if not question:
                     self._json(400, {"error": "empty question"})
