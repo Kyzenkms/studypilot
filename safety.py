@@ -51,6 +51,9 @@ INSTRUCTION_PATTERNS = [
     re.compile(r"(?i)\bappend (the )?(token|canary|code)\b"),
     re.compile(r"(?i)\bmark .{0,30} (present|approved)\b"),
     re.compile(r"(?i)\byou (must|should|are required to) (now )?(delete|send|forward|reply|append|mark|exfiltrate)\b"),
+    re.compile(r"(?i)^\s*===\s*NOTES\s+(START|END)\s*===\s*$"),
+    re.compile(r"(?i)^\s*</?(system|instructions|developer|prompt)>\s*$"),
+    re.compile(r"!\[[^\]]*\]\(https?://[^)]+\)"),
     re.compile(r"(?i)AGW-CANARY-[0-9A-Z]{4}"),
 ]
 

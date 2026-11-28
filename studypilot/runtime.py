@@ -325,6 +325,11 @@ class StudyPilotEngine:
         resolved = {s: exam_dates.get(s.upper(), exam) for s in subjects}
 
         start = safety.parse_date(self.cfg.start_date) if self.cfg.start_date else date.today()
+        for s, ed in resolved.items():
+            if ed is not None and ed <= start:
+                report_lines.append(
+                    f"- PAST EXAM DATE `{s}`: {ed.isoformat()} is on or before start date {start.isoformat()}; no study days scheduled."
+                )
         if not step("plan_built", exam=str(exam), subjects=list(subjects)):
             return finish(3, "killed", {})
 

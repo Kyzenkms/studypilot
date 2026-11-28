@@ -104,6 +104,9 @@ _HTML = """<!DOCTYPE html>
 </main>
 <script>
 let currentPack = null;
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
 function showTab(id, btn) {
   document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
@@ -130,7 +133,7 @@ async function refresh() {
   if (m.length) {
     let h = '<table><tr><th>Topic</th><th>Last Score</th><th>Interval</th><th>Due</th></tr>';
     for (const r of m.slice(0, 40)) {
-      h += `<tr><td>${r.topic_key}</td><td>${r.last_score ?? '-'}</td><td>${r.interval_days}d</td><td>${r.due_date || '-'}</td></tr>`;
+      h += `<tr><td>${esc(r.topic_key)}</td><td>${esc(r.last_score ?? '-')}</td><td>${esc(r.interval_days)}d</td><td>${esc(r.due_date || '-')}</td></tr>`;
     }
     h += '</table>';
     document.getElementById('masteryTable').innerHTML = h;
@@ -144,17 +147,17 @@ async function loadPack() {
     area.innerHTML = '<p>No daily pack generated yet. Add an API key in .env and run the agent.</p>';
     return;
   }
-  let html = `<h3>Pack: ${res.file}</h3>`;
+  let html = `<h3>Pack: ${esc(res.file)}</h3>`;
   res.subjects.forEach((sub, si) => {
-    html += `<h4>${sub.subject}</h4><div class="fc-grid">`;
+    html += `<h4>${esc(sub.subject)}</h4><div class="fc-grid">`;
     sub.flashcards.forEach(c => {
-      html += `<div class="fc" onclick="this.classList.toggle('open')"><div class="q">${c.q}</div><div class="a">${c.a}</div></div>`;
+      html += `<div class="fc" onclick="this.classList.toggle('open')"><div class="q">${esc(c.q)}</div><div class="a">${esc(c.a)}</div></div>`;
     });
     html += `</div><div style="margin-top:14px">`;
     sub.quiz.forEach((q, qi) => {
-      html += `<div class="mcq"><div><strong>Q${qi+1}.</strong> ${q.question}</div>`;
+      html += `<div class="mcq"><div><strong>Q${qi+1}.</strong> ${esc(q.question)}</div>`;
       for (const [k, v] of Object.entries(q.options)) {
-        html += `<label class="opt"><input type="radio" name="q_${si}_${qi}" value="${k}"> ${k}) ${v}</label>`;
+        html += `<label class="opt"><input type="radio" name="q_${si}_${qi}" value="${esc(k)}"> ${esc(k)}) ${esc(v)}</label>`;
       }
       html += `</div>`;
     });
@@ -286,10 +289,10 @@ def serve_dashboard(cfg: RunConfig) -> int:
                 return
 
             if path == "/api/quiz/submit":
-                packs_dir = output / "packs"
-                fname = data.get("file")
-                target = (packs_dir / fname) if fname else None
-                if not target or not target.exists():
+                packs_dir = (output / "packs").resolve()
+                fname = str(data.get("file") or "")
+                target = (packs_dir / fname).resolve() if fname else None
+                if not target or packs_dir not in target.parents or not target.exists():
                     self._json(404, {"error": "pack not found"})
                     return
                 parsed = packs.parse_pack_markdown(target.read_text(encoding="utf-8"))
