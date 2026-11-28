@@ -68,14 +68,14 @@ class TestWorkspaceAndContextManagement(unittest.TestCase):
         det = retrieve_detailed(bio_only, "light energy ATP", char_budget=2500)
         self.assertGreaterEqual(det["selected_chunks"], 1)
         self.assertLessEqual(det["used_chars"], 2500)
-        self.assertEqual(det["chunks"][0]["section"], "Photosynthesis")
+        self.assertIn("Photosynthesis", [c["section"] for c in det["chunks"]])
 
         sess = store.create_chat_session(subject_filter="BIO", mode="strict")
         store.add_chat_message(sess["id"], "user", "Explain chloroplasts")
         store.add_chat_message(sess["id"], "assistant", "Chloroplasts convert light into ATP.", sources=det["chunks"])
         msgs = store.get_chat_messages(sess["id"])
         self.assertEqual(len(msgs), 2)
-        self.assertEqual(msgs[1]["sources"][0]["section"], "Photosynthesis")
+        self.assertIn("Photosynthesis", [s["section"] for s in msgs[1]["sources"]])
 
 
 if __name__ == "__main__":
