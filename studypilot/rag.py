@@ -1,0 +1,191 @@
+"""Local zero-dependency BM25 chunked RAG for small / low-context / dumb models.
+
+Instead of dumping 30k chars of raw notes into a small model's context window
+(which causes truncation, hallucination, or prompt drift), this module:
+1. Splits sanitised notes into heading-aware, overlapping chunks.
+2. Ranks chunks against today's revision topics using BM25.
+3. Packs only the highest-signal chunks inside a strict character budget
+   (default 6,000 chars, configurable via RAG_CHAR_BUDGET).
+4. Provides a deterministic extractive fallback if a weak model fails format checks.
+"""
+from __future__ import annotations
+
+import math
+import os
+import re
+from collections import Counter
+from dataclasses import dataclass
+
+_WORD = re.compile(r"[a-z0-9]{2,}")
+_STOPWORDS = frozenset({
+    "the", "and", "for", "that", "this", "with", "from", "are", "was", "were",
+    "have", "has", "had", "not", "but", "can", "will", "into", "about", "what",
+    "when", "where", "which", "their", "there", "these", "those", "also", "such",
+    "only", "more", "most", "than", "then", "each", "some", "used", "using",
+})
+
+
+def tokenize(text: str) -> list[str]:
+    return [w for w in _WORD.findall(text.lower()) if w not in _STOPWORDS]
+
+
+@dataclass
+class NoteChunk:
+    chunk_id: int
+    section: str
+    text: str
+    tokens: list[str]
+
+
+def chunk_notes(notes: str, max_chars: int = 850, overlap_lines: int = 2) -> list[NoteChunk]:
+    """Split markdown/text notes into heading-tagged chunks."""
+    chunks: list[NoteChunk] = []
+    cur_section = "General"
+    buf: list[str] = []
+    buf_len = 0
+
+    def flush() -> None:
+        nonlocal buf, buf_len
+        joined = "\n".join(buf).strip()
+        if joined:
+            chunks.append(
+                NoteChunk(
+                    chunk_id=len(chunks) + 1,
+                    section=cur_section,
+                    text=joined,
+                    tokens=tokenize(f"{cur_section} {joined}"),
+                )
+            )
+        if overlap_lines > 0 and len(buf) > overlap_lines:
+            tail = buf[-overlap_lines:]
+            buf = list(tail)
+            buf_len = sum(len(x) + 1 for x in buf)
+        else:
+            buf = []
+            buf_len = 0
+
+    for raw in notes.splitlines():
+        line = raw.rstrip()
+        if line.lstrip().startswith("#"):
+            if buf:
+                flush()
+                buf = []
+                buf_len = 0
+            cur_section = line.lstrip("# ").strip() or cur_section
+            buf.append(line)
+            buf_len += len(line) + 1
+            continue
+        if buf_len + len(line) + 1 > max_chars and buf:
+            flush()
+        buf.append(line)
+        buf_len += len(line) + 1
+
+    if buf:
+        flush()
+    return chunks
+
+
+class BM25Index:
+    """Lightweight BM25 ranker over NoteChunk objects."""
+
+    def __init__(self, chunks: list[NoteChunk], k1: float = 1.5, b: float = 0.75):
+        self.chunks = chunks
+        self.k1 = k1
+        self.b = b
+        self.n_docs = len(chunks)
+        self.doc_freqs: Counter[str] = Counter()
+        self.term_freqs: list[Counter[str]] = []
+        total_len = 0
+        for ch in chunks:
+            tf = Counter(ch.tokens)
+            self.term_freqs.append(tf)
+            total_len += len(ch.tokens)
+            for term in tf:
+                self.doc_freqs[term] += 1
+        self.avg_len = (total_len / self.n_docs) if self.n_docs else 1.0
+
+    def score(self, query_tokens: list[str], idx: int) -> float:
+        if not self.chunks or not query_tokens:
+            return 0.0
+        tf_map = self.term_freqs[idx]
+        doc_len = len(self.chunks[idx].tokens) or 1
+        total = 0.0
+        for q in query_tokens:
+            df = self.doc_freqs.get(q, 0)
+            if df == 0:
+                continue
+            idf = math.log(1.0 + (self.n_docs - df + 0.5) / (df + 0.5))
+            tf = tf_map.get(q, 0)
+            denom = tf + self.k1 * (1.0 - self.b + self.b * (doc_len / self.avg_len))
+            total += idf * ((tf * (self.k1 + 1.0)) / denom) if denom else 0.0
+        return total
+
+    def search(self, query: str, top_k: int = 8) -> list[tuple[NoteChunk, float]]:
+        q_tokens = tokenize(query)
+        if not q_tokens:
+            return [(ch, 1.0) for ch in self.chunks[:top_k]]
+        scored = []
+        q_low = query.lower()
+        for idx, ch in enumerate(self.chunks):
+            s = self.score(q_tokens, idx)
+            # Boost exact section heading overlap
+            if ch.section.lower() in q_low or any(t in ch.section.lower() for t in q_tokens):
+                s += 1.25
+            scored.append((ch, s))
+        scored.sort(key=lambda item: item[1], reverse=True)
+        return scored[:top_k]
+
+
+def retrieve_context(
+    notes: str,
+    topics: list[str],
+    char_budget: int | None = None,
+    top_k: int = 8,
+) -> tuple[str, dict[str, int]]:
+    """Retrieve the top-K BM25-ranked note chunks fitting within char_budget."""
+    budget = char_budget or int(os.environ.get("RAG_CHAR_BUDGET", "6000"))
+    chunks = chunk_notes(notes)
+    if not chunks:
+        return notes[:budget], {"total_chunks": 0, "selected_chunks": 0}
+
+    index = BM25Index(chunks)
+    ranked = index.search(" ".join(topics), top_k=max(top_k, len(topics) * 2))
+    selected: list[NoteChunk] = []
+    used = 0
+    for ch, _ in ranked:
+        block = f"[{ch.section} | chunk {ch.chunk_id}]\n{ch.text}"
+        if used + len(block) + 2 > budget and selected:
+            continue
+        selected.append(ch)
+        used += len(block) + 2
+        if used >= budget:
+            break
+
+    selected.sort(key=lambda c: c.chunk_id)
+    context = "\n\n".join(f"[{c.section} | chunk {c.chunk_id}]\n{c.text}" for c in selected)
+    return context[:budget], {"total_chunks": len(chunks), "selected_chunks": len(selected)}
+
+
+def extractive_fallback_pack(subject: str, topics: list[str], context: str) -> str:
+    """Deterministic fallback when a tiny/offline model fails formatting or errors."""
+    lines = [
+        f"_Model output unavailable or unformatted for {subject}; generated grounded extractive cards from your notes._",
+        "",
+        "## Flashcards",
+    ]
+    blocks = [b.strip() for b in context.split("\n\n") if b.strip()]
+    count = 0
+    for blk in blocks[:8]:
+        blk_lines = [ln.strip() for ln in blk.splitlines() if ln.strip()]
+        if len(blk_lines) < 2:
+            continue
+        header = blk_lines[0].strip("[]# ")
+        body = " ".join(blk_lines[1:])[:280]
+        lines.append(f"**Q:** What do your {subject} notes say about {header}?")
+        lines.append(f"**A:** {body}")
+        count += 1
+    if count == 0:
+        lines.append(f"**Q:** Topics to revise for {subject}")
+        lines.append(f"**A:** {', '.join(topics)}")
+    lines.extend(["", "## Quiz", f"_Review directly from your {subject} notes: {', '.join(topics)}._"])
+    return "\n".join(lines)

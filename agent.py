@@ -19,6 +19,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from studypilot.compliance import run_compliance_check
 from studypilot.config import RunConfig, collect_secrets, load_dotenv
 from studypilot.dashboard import serve_dashboard
 from studypilot.runtime import StudyPilotEngine, watch_loop
@@ -54,7 +55,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--port", type=int, default=8765, help="dashboard port (default: 8765)")
     ap.add_argument("--force", action="store_true", help="ignore incremental SHA-256 cache")
     ap.add_argument("--no-pack", action="store_true", help="skip LLM pack generation")
+    ap.add_argument("--check", action="store_true", help="run Agentware submission compliance audit")
     args = ap.parse_args(argv)
+
+    if args.check:
+        return run_compliance_check(Path("."))
 
     load_dotenv()
     cfg = RunConfig(
