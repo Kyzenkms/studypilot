@@ -76,6 +76,15 @@ class StudyStore:
                     traps_count INTEGER DEFAULT 0,
                     summary_json TEXT DEFAULT '{}'
                 );
+                CREATE TABLE IF NOT EXISTS quiz_attempts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    pack_file TEXT NOT NULL,
+                    subject TEXT NOT NULL,
+                    correct INTEGER NOT NULL,
+                    total INTEGER NOT NULL,
+                    score_pct REAL NOT NULL,
+                    created_at TEXT NOT NULL
+                );
                 """
             )
 
@@ -282,3 +291,40 @@ class StudyStore:
                 "SELECT * FROM runs ORDER BY started_at DESC LIMIT ?", (limit,)
             ).fetchall()
         return [dict(r) for r in rows]
+
+    # ---- quiz monitoring ----------------------------------------------
+    def record_quiz_attempt(
+        self, pack_file: str, subject: str, correct: int, total: int
+    ) -> dict[str, Any]:
+        pct = round((correct / total) * 100.0, 1) if total > 0 else 0.0
+        now = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO quiz_attempts (pack_file, subject, correct, total, score_pct, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (pack_file, subject, correct, total, pct, now),
+            )
+        return {
+            "pack_file": pack_file,
+            "subject": subject,
+            "correct": correct,
+            "total": total,
+            "score_pct": pct,
+            "created_at": now,
+        }
+
+    def quiz_summary(self, limit: int = 20) -> dict[str, Any]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM quiz_attempts ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+            agg = conn.execute(
+                "SELECT COUNT(*) AS attempts, COALESCE(AVG(score_pct), 0) AS avg_pct FROM quiz_attempts"
+            ).fetchone()
+        return {
+            "attempts": int(agg["attempts"]) if agg else 0,
+            "avg_pct": round(float(agg["avg_pct"]), 1) if agg else 0.0,
+            "recent": [dict(r) for r in rows],
+        }
