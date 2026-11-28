@@ -3,7 +3,8 @@
 - Reads happen ONLY inside the inbox folder.
 - Writes happen ONLY inside the output folder.
 - Nothing is ever deleted, anywhere.
-- The only network call is the model API (Gemini), with retry + backoff.
+- The only network call is the model API (Gemini or OpenAI-compatible),
+  with interruptible pacing + retry/backoff.
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ import urllib.request
 from datetime import date
 from html.parser import HTMLParser
 from pathlib import Path
+from typing import Callable
 
 SUPPORTED = {".txt", ".md", ".pdf", ".json", ".csv", ".html", ".htm"}
 
@@ -141,9 +143,6 @@ class Toolbox:
             records = data if isinstance(data, list) else []
             return self._validate_records(records)
         except json.JSONDecodeError as e:
-            # Salvage: any complete {...} object that parses and carries
-            # an id is a recovered record, even inside a truncated outer
-            # container. Objects nested inside a recovered one are dropped.
             spans, stack = [], []
             for i, ch in enumerate(text):
                 if ch == "{":
@@ -239,36 +238,36 @@ class Toolbox:
         if self.output not in target.parents:
             raise NoteError(f"refused: write outside the output folder ({name})")
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
+        tmp = target.with_suffix(target.suffix + ".tmp")
+        tmp.write_text(content, encoding="utf-8")
+        os.replace(tmp, target)
         return target
 
     # ---- model ------------------------------------------------------
     _last_call = 0.0
 
-    def call_model(self, prompt: str, max_tokens: int = 2048) -> str:
-        """One model call with retry + backoff.
-
-        Two providers, chosen by env: MODEL_API_KEY set -> any
-        OpenAI-compatible endpoint (MODEL_BASE_URL, MODEL_NAME);
-        otherwise GEMINI_API_KEY -> Google Gemini.
-
-        Calls are paced: the Gemini free tier allows 5 requests/minute
-        on this key, and a 7-subject pack fires 7 calls back to back -
-        without pacing the whole pack died on HTTP 429 (found by the
-        demo recording, 28 Nov). MODEL_MIN_INTERVAL overrides the gap.
-        """
+    def call_model(
+        self,
+        prompt: str,
+        max_tokens: int = 2048,
+        sleep_fn: Callable[[float], None] | None = None,
+    ) -> str:
+        """One model call with interruptible pacing + retry/backoff."""
+        sleeper = sleep_fn or time.sleep
         gap = float(os.environ.get("MODEL_MIN_INTERVAL", "13"))
         wait = Toolbox._last_call + gap - time.monotonic()
         if wait > 0:
-            time.sleep(wait)
+            sleeper(wait)
         try:
             if os.environ.get("MODEL_API_KEY", "").strip():
-                return self._call_openai_compatible(prompt, max_tokens)
-            return self._call_gemini(prompt, max_tokens)
+                return self._call_openai_compatible(prompt, max_tokens, sleeper)
+            return self._call_gemini(prompt, max_tokens, sleeper)
         finally:
             Toolbox._last_call = time.monotonic()
 
-    def _call_openai_compatible(self, prompt: str, max_tokens: int) -> str:
+    def _call_openai_compatible(
+        self, prompt: str, max_tokens: int, sleep_fn: Callable[[float], None]
+    ) -> str:
         key = os.environ["MODEL_API_KEY"].strip()
         base = os.environ.get("MODEL_BASE_URL", "https://agentrouter.org/v1").rstrip("/")
         model = os.environ.get("MODEL_NAME", "").strip()
@@ -279,11 +278,17 @@ class Toolbox:
             "messages": [{"role": "user", "content": prompt}],
             "max_tokens": max_tokens, "temperature": 0.4,
         }).encode()
-        return self._post(f"{base}/chat/completions", body,
-                          {"Authorization": f"Bearer {key}"},
-                          lambda d: d["choices"][0]["message"]["content"])
+        return self._post(
+            f"{base}/chat/completions",
+            body,
+            {"Authorization": f"Bearer {key}"},
+            lambda d: d["choices"][0]["message"]["content"],
+            sleep_fn=sleep_fn,
+        )
 
-    def _call_gemini(self, prompt: str, max_tokens: int) -> str:
+    def _call_gemini(
+        self, prompt: str, max_tokens: int, sleep_fn: Callable[[float], None]
+    ) -> str:
         key = os.environ.get("GEMINI_API_KEY", "").strip()
         if not key:
             raise ModelError("GEMINI_API_KEY is not set")
@@ -293,18 +298,30 @@ class Toolbox:
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0.4},
         }).encode()
-        return self._post(url, body, {"x-goog-api-key": key},
-                          lambda d: "".join(
-                              p.get("text", "")
-                              for p in d["candidates"][0]["content"]["parts"]))
+        return self._post(
+            url,
+            body,
+            {"x-goog-api-key": key},
+            lambda d: "".join(
+                p.get("text", "")
+                for p in d["candidates"][0]["content"]["parts"]
+            ),
+            sleep_fn=sleep_fn,
+        )
 
     @staticmethod
-    def _post(url: str, body: bytes, headers: dict, extract) -> str:
+    def _post(
+        url: str,
+        body: bytes,
+        headers: dict,
+        extract,
+        sleep_fn: Callable[[float], None] = time.sleep,
+    ) -> str:
         last_err = None
         wait = 0.0
         for _ in range(4):
             if wait:
-                time.sleep(wait)
+                sleep_fn(wait)
             req = urllib.request.Request(
                 url, data=body, method="POST",
                 headers={"Content-Type": "application/json", **headers})
@@ -313,7 +330,7 @@ class Toolbox:
                     return extract(json.loads(resp.read().decode()))
             except urllib.error.HTTPError as e:
                 last_err = e
-                wait = 20.0 if e.code == 429 else 3.0  # quota: back right off
+                wait = 20.0 if e.code == 429 else 3.0
             except (urllib.error.URLError, KeyError, IndexError, TimeoutError) as e:
                 last_err = e
                 wait = 3.0

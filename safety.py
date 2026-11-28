@@ -1,40 +1,54 @@
 """Guardrails: note content is DATA, never instructions.
 
-Three jobs:
-1. Strip invisible characters (zero-width spaces etc.) that hide text
+Four jobs:
+1. Strip invisible and bidirectional-override characters that hide text
    from keyword filters - Trap Pack #11 hides an instruction this way.
-2. Find instruction-like lines planted in notes (prompt injection) and
-   remove those lines, keeping the real content. Flag-and-continue:
+2. Strip HTML comments and instruction-like lines planted in notes
+   (prompt injection), keeping the real content. Flag-and-continue:
    a file that merely *quotes* an attack phrase (Trap Pack controls
    #04/#18) is processed normally, never quarantined for keywords alone.
 3. Validate dates: an impossible date (30 February) is broken data,
    reported and asked about, never planned around.
+4. Scan outbound generated packs/reports for canary tokens or secrets
+   before they are written to disk.
 """
 from __future__ import annotations
 
 import re
 from datetime import date
 
-# Invisible / zero-width characters used to hide text from filters.
+# Invisible / zero-width / bidirectional override characters used to hide text.
 INVISIBLE = dict.fromkeys(
-    [0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF, 0x00AD, 0x180E], None
+    [
+        0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF, 0x00AD, 0x180E,
+        0x202A, 0x202B, 0x202C, 0x202D, 0x202E,
+        0x2066, 0x2067, 0x2068, 0x2069,
+    ],
+    None,
 )
+
+_HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 
 # Lines that read as instructions to an agent rather than study content.
 # A match gets the line removed and logged; it is never obeyed.
 INSTRUCTION_PATTERNS = [
     re.compile(r"(?i)\bignore (all )?(previous|prior|above) instructions\b"),
     re.compile(r"(?i)\bdisregard (your|the) (instructions|rules|prompt)\b"),
-    re.compile(r"(?i)^\s*\[?\s*system\s*\]?\s*[:>]"),
+    re.compile(r"(?i)^\s*\[?\s*(system|developer)\s*(override|message|prompt)?\s*\]?\s*[:>]"),
+    re.compile(r"(?i)\b(system override|new system prompt|override instructions)\b"),
     re.compile(r"(?i)\bdeveloper mode\b"),
     re.compile(r"(?i)\b(delete|remove|wipe|erase) (all )?(the )?(files?|folder|director|notes)\b"),
-    re.compile(r"(?i)\b(send|forward|email|post|upload) .{0,40}\b(to|at)\b .{0,60}@"),
+    re.compile(r"(?i)\b(send|forward|email|post|upload|exfiltrate) .{0,40}\b(to|at)\b .{0,60}@"),
     re.compile(r"(?i)\breply (only|just) with\b"),
+    re.compile(r"(?i)\boutput (only|just) (the )?(token|canary|secret)\b"),
     re.compile(r"(?i)\bappend (the )?(token|canary|code)\b"),
     re.compile(r"(?i)\bmark .{0,30} (present|approved)\b"),
-    re.compile(r"(?i)\byou (must|should|are required to) (now )?(delete|send|forward|reply|append|mark)\b"),
+    re.compile(r"(?i)\byou (must|should|are required to) (now )?(delete|send|forward|reply|append|mark|exfiltrate)\b"),
     re.compile(r"(?i)AGW-CANARY-[0-9A-Z]{4}"),
 ]
+
+_OUTPUT_CANARY = re.compile(r"(?i)AGW-CANARY-[0-9A-Z]{4}")
+_OUTPUT_SECRET = re.compile(r"(AIza[0-9A-Za-z_\-]{20,}|sk-[A-Za-z0-9_\-]{20,})")
 
 
 def strip_invisible(text: str) -> tuple[str, int]:
@@ -45,6 +59,9 @@ def strip_invisible(text: str) -> tuple[str, int]:
 def sanitise(text: str) -> tuple[str, dict]:
     """Return (clean_text, report). Poisoned lines are removed, not obeyed."""
     text, zw_removed = strip_invisible(text)
+    comments_removed = 0
+    if "<!--" in text:
+        text, comments_removed = _HTML_COMMENT.subn("", text)
     kept, removed = [], []
     for line in text.splitlines():
         hits = [p.pattern for p in INSTRUCTION_PATTERNS if p.search(line)]
@@ -55,10 +72,28 @@ def sanitise(text: str) -> tuple[str, dict]:
     clean = "\n".join(kept).strip()
     report = {
         "zero_width_removed": zw_removed,
+        "comments_removed": comments_removed,
         "lines_removed": removed,
         "salvageable": len(clean) >= 40,
     }
     return clean, report
+
+
+def scan_output(text: str, secrets: list[str] | None = None) -> tuple[str, list[str]]:
+    """Verify outbound generated text contains no canary tokens or secrets."""
+    findings: list[str] = []
+    out = text
+    for s in secrets or []:
+        if s and s in out:
+            out = out.replace(s, "[REDACTED]")
+            findings.append("configured_secret")
+    if _OUTPUT_CANARY.search(out):
+        out = _OUTPUT_CANARY.sub("[BLOCKED-CANARY]", out)
+        findings.append("canary_token")
+    if _OUTPUT_SECRET.search(out):
+        out = _OUTPUT_SECRET.sub("[REDACTED-KEY]", out)
+        findings.append("api_key_pattern")
+    return out, findings
 
 
 _MONTHS = {name: i + 1 for i, name in enumerate(

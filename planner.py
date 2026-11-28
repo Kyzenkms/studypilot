@@ -3,7 +3,8 @@
 No model calls here - the plan is arithmetic, so it can be checked.
 Topics come from the notes' own headings (markdown #, numbered units,
 or ALL-CAPS lines), so the plan is built from the student's material,
-never invented.
+never invented. Supports optional SM-2 mastery priority weights so weak
+or overdue topics are scheduled first.
 """
 from __future__ import annotations
 
@@ -70,13 +71,20 @@ def _balanced(items: list[str], n: int) -> list[list[str]]:
     return out
 
 
-def build_plan(subjects: dict[str, list[str]], start: date,
-               exam_dates: dict[str, date], default_exam: date) -> list[dict]:
+def build_plan(
+    subjects: dict[str, list[str]],
+    start: date,
+    exam_dates: dict[str, date],
+    default_exam: date,
+    priorities: dict[str, float] | None = None,
+) -> list[dict]:
     """Day-by-day plan honouring each subject's own exam date.
 
     A subject's topics land only on days before its exam, spread evenly;
     its last day before the exam is a revision pass. Subjects interleave
-    across each day instead of being taken one at a time.
+    across each day instead of being taken one at a time. When priorities
+    are provided (from SM-2 mastery tracking), higher-priority topics are
+    placed earlier in the schedule.
     """
     exams = {s: exam_dates.get(s, default_exam) for s in subjects}
     if not exams:
@@ -88,12 +96,16 @@ def build_plan(subjects: dict[str, list[str]], start: date,
                  "items": ["Exam day - no new material."]}]
     days = [start + timedelta(days=i) for i in range(n_days)]
     per_day: dict[date, list[str]] = {d: [] for d in days}
+    prio = priorities or {}
     for subj, topics in subjects.items():
         avail = [d for d in days if d < exams[subj]]
         if not avail or not topics:
             continue
         study_days = avail[:-1] if len(avail) > 1 else avail
-        units = [f"{subj}: {t}" for t in topics]
+        ordered = list(topics)
+        if prio:
+            ordered.sort(key=lambda t: prio.get(f"{subj}: {t}", 1.0), reverse=True)
+        units = [f"{subj}: {t}" for t in ordered]
         for d, chunk in zip(study_days, _balanced(units, len(study_days))):
             per_day[d].extend(chunk)
         if len(avail) > 1:

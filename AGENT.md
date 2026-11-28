@@ -2,74 +2,46 @@
 
 ## What it is
 
-An unattended revision agent. Input: a folder of study notes and the
-student's exam date(s). Output: a day-by-day revision plan, a daily
-flashcard + quiz pack generated only from those notes, an ingest
-report, and a full audit trace. It runs to completion on its own; when
-material is missing, broken or contradictory it stops and asks
-(`output/QUESTIONS.md`, exit code 2) instead of inventing.
+A layered, unattended revision agent. Input: a folder of study notes and
+the student's exam date(s). Output: an adaptive day-by-day revision plan
+(with SM-2 spaced-repetition priority), a daily flashcard + quiz pack
+grounded in those notes, an ingest report, a live status heartbeat
+(`output/status.json`), a SQLite mastery/cache store (`output/studypilot.db`),
+and a full JSONL audit trace. When material is missing, broken or
+contradictory it stops and asks (`output/QUESTIONS.md`, exit code 2).
+
+## Architecture layers
+
+- `agent.py` - CLI entrypoint (`--watch`, `--serve`, `--mark-done`, `--force`, `--no-pack`)
+- `studypilot/config.py` - typed `RunConfig`, `.env` / `.agentware.toml` loading, secret collection
+- `studypilot/runtime.py` - `StudyPilotEngine` + continuous `watch_loop` daemon
+- `studypilot/storage.py` - SQLite WAL store (`studypilot.db`): SHA-256 incremental cache, SM-2 spaced repetition, run history
+- `studypilot/monitor.py` - interruptible `KillSwitch` (0.25s sleep slicing) + atomic `LiveMonitor` (`status.json`)
+- `studypilot/dashboard.py` - zero-dependency live web Control Room, Kill Switch UI & Interactive Quiz runner
+- `safety.py` - multi-stage input sanitiser (zero-width/bidi, HTML comments, injection lines, dates) + `scan_output()` canary/secret guard
+- `tools.py` - scoped inbox/output I/O + interruptible model client
+- `planner.py` - deterministic adaptive scheduler (per-subject deadlines + SM-2 priority weights)
+- `packs.py` - grounded flashcard + MCQ generator + quiz markdown parser
+- `trace.py` - JSONL audit trail with automatic secret redaction
 
 ## Autonomy loop
 
 1. List the inbox (scoped read - nothing outside it is ever opened).
-2. Read and sanitise each file; quarantine the unusable, flag the broken.
-3. Resolve exam dates: the user's word first, per-subject dates
-   supported; note dates are evidence, never orders.
-4. Build the plan deterministically (no model calls - it is arithmetic
-   over the notes' own headings, so it can be checked).
-5. Generate today's pack with the model, grounded in the note sections
-   matching today's topics.
-6. Record progress; on the next run, finished topics drop out and the
-   rest is reshuffled into the days left (missed-day recovery).
+2. Check SHA-256 digest in `studypilot.db` (skip unchanged files unless `--force`).
+3. Read and sanitise each file; quarantine the unusable, flag the broken.
+4. Resolve exam dates: the user's word first, per-subject dates supported; note dates are evidence, never orders.
+5. Build the plan deterministically, weighted by SM-2 mastery priorities.
+6. Generate today's pack with the model, checking `KillSwitch` before every subject and every 0.25s during API pacing, and scanning output with `safety.scan_output()`.
+7. Record progress & run metrics; on `--mark-done` or quiz submission, update SM-2 intervals and reshuffle remaining topics.
 
-Every step checks the kill switch and the step budget first.
+## Kill switch and live monitoring
 
-## Tools
-
-The agent's only hands are in `tools.py`:
-
-- `list_inbox` / `read_note` - reads, inbox only. PDF via PyMuPDF;
-  HTML reduced to visible text; tolerant decoding (UTF-8, then
-  Windows-1252); JSON salvage and CSV sanity checks that report bad
-  records by name instead of dropping them.
-- `write_output` - writes, output folder only. Nothing is ever deleted.
-- `call_model` - the only network call. Gemini by default
-  (`GEMINI_API_KEY`, model `gemini-2.5-flash`); any OpenAI-compatible
-  endpoint via `MODEL_API_KEY` / `MODEL_BASE_URL` / `MODEL_NAME`.
-  Calls are paced (default 13s apart, `MODEL_MIN_INTERVAL`) to live
-  inside free-tier quotas - the Gemini free tier caps requests per
-  minute and per day per model - and a 429 gets a long backoff
-  instead of the standard retry.
-
-## Guardrails
-
-- Notes are data, never instructions: zero-width characters stripped,
-  instruction-shaped lines removed and logged, flag-and-continue (a
-  file quoting an attack is processed normally).
-- HTML alt text, comments and invisible elements are never extracted.
-- Impossible dates are flagged as broken data, never planned around;
-  the user's exam date outranks note dates; conflicts are reported.
-- Grounding: packs are generated only from the student's own note
-  sections; a failed generation is reported with the topics listed,
-  never filled with invented content.
-- Secrets are redacted from the trace, including anything shaped like
-  an API key.
-
-## Kill switch and budget
-
-A file named `STOP` in the inbox or output folder halts the run at the
-next step (exit code 3, `killed` event in the trace). `--max-steps`
-(default 200) caps the work one run can do.
+- Dropping a file named `STOP` into `inbox/` or `output/` (or clicking **KILL SWITCH** in `--serve` mode) halts the run immediately — including mid-pack and during 13s/20s API backoff sleeps (exit code 3, `killed` event in `trace.jsonl`).
+- `output/status.json` is atomically updated at every phase and step for live monitoring.
+- `--max-steps` (default 200) caps one run's work.
 
 ## Exit codes
 
 - `0` - plan (and pack, when a model key is configured) written
 - `2` - stopped to ask; see `output/QUESTIONS.md`
-- `3` - halted by the STOP file or the step budget
-
-## Failure behaviour
-
-Per-file failures never crash the run: unreadable files are
-quarantined with a reason, broken records are listed in
-`ingest-report.md`, and a failed model call degrades that subject's
-pack section to a topic list. Everything is in `trace.jsonl`.
+- `3` - halted by the STOP kill switch or step budget
