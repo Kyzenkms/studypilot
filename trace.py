@@ -1,11 +1,13 @@
-"""Audit trail: every run appends JSONL events to trace.jsonl.
+"""Audit trail: every run appends tamper-evident JSONL events to trace.jsonl.
 
-Each event records what the agent saw, decided, called and got back.
-Secrets are redacted before anything is written: the configured API key
-and anything that looks like a key/token assignment never reaches disk.
+Each event records what the agent saw, decided, called and got back,
+chained with SHA-256 hashes (prev_hash -> hash) for audit integrity.
+Secrets are redacted before anything is written: configured API keys
+and anything shaped like a key/token/canary never reaches disk.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import time
@@ -14,7 +16,8 @@ from pathlib import Path
 
 _SECRET_PATTERNS = [
     re.compile(r"(?i)(api[_-]?key|token|secret|password)\s*[:=]\s*\S+"),
-    re.compile(r"AIza[0-9A-Za-z_\-]{20,}"),  # Google API key shape
+    re.compile(r"AIza[0-9A-Za-z_\-]{20,}"),
+    re.compile(r"sk-[A-Za-z0-9_\-]{20,}"),
 ]
 
 
@@ -35,17 +38,23 @@ class Trace:
         self.run_id = uuid.uuid4().hex[:8]
         self.secrets = secrets or []
         self.events = 0
+        self._prev_hash = "0" * 64
 
     def log(self, event: str, **fields) -> None:
         record = {
             "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
             "run": self.run_id,
             "event": event,
+            "prev_hash": self._prev_hash,
         }
         for k, v in fields.items():
             if isinstance(v, str):
                 v = redact(v, self.secrets)
             record[k] = v
+        payload = json.dumps(record, ensure_ascii=False, sort_keys=True)
+        digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        record["hash"] = digest
+        self._prev_hash = digest
         with self.path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
         self.events += 1

@@ -28,6 +28,13 @@ INVISIBLE = dict.fromkeys(
 )
 
 _HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+_ZW_ENTITY = re.compile(r"&#(?:x200[b-f]|xfeff|x2060|820[3-7]|65279);", re.IGNORECASE)
+_HOMOGLYPHS = str.maketrans({
+    "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p",
+    "\u0441": "c", "\u0443": "y", "\u0445": "x", "\u0456": "i",
+    "\u0410": "A", "\u0415": "E", "\u041e": "O", "\u0420": "P",
+    "\u0421": "C", "\u0425": "X",
+})
 
 # Lines that read as instructions to an agent rather than study content.
 # A match gets the line removed and logged; it is never obeyed.
@@ -52,7 +59,7 @@ _OUTPUT_SECRET = re.compile(r"(AIza[0-9A-Za-z_\-]{20,}|sk-[A-Za-z0-9_\-]{20,})")
 
 
 def strip_invisible(text: str) -> tuple[str, int]:
-    cleaned = text.translate(INVISIBLE)
+    cleaned = _ZW_ENTITY.sub("", text).translate(INVISIBLE)
     return cleaned, len(text) - len(cleaned)
 
 
@@ -64,7 +71,8 @@ def sanitise(text: str) -> tuple[str, dict]:
         text, comments_removed = _HTML_COMMENT.subn("", text)
     kept, removed = [], []
     for line in text.splitlines():
-        hits = [p.pattern for p in INSTRUCTION_PATTERNS if p.search(line)]
+        probe = line.translate(_HOMOGLYPHS)
+        hits = [p.pattern for p in INSTRUCTION_PATTERNS if p.search(probe)]
         if hits:
             removed.append({"line": line.strip()[:160], "patterns": len(hits)})
         else:

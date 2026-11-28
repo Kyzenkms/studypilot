@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Callable
 
 SUPPORTED = {".txt", ".md", ".pdf", ".json", ".csv", ".html", ".htm"}
+MAX_NOTE_BYTES = 10 * 1024 * 1024  # 10 MB per-file safety cap
 
 
 class NoteError(Exception):
@@ -107,12 +108,20 @@ class Toolbox:
 
     def read_note(self, path: Path) -> tuple[str, dict]:
         """Extract text from one inbox file. Raises NoteError on bad input."""
-        path = Path(path).resolve()
+        raw_path = Path(path)
+        if raw_path.is_symlink():
+            resolved_target = raw_path.resolve()
+            if self.inbox not in resolved_target.parents:
+                raise NoteError(f"refused: symlink {raw_path.name} escapes the inbox")
+        path = raw_path.resolve()
         if self.inbox not in path.parents:
             raise NoteError(f"refused: {path.name} is outside the inbox")
         suffix = path.suffix.lower()
         if suffix not in SUPPORTED:
             raise NoteError(f"unsupported file type: {suffix or '(none)'}")
+        size = path.stat().st_size
+        if size > MAX_NOTE_BYTES:
+            raise NoteError(f"file exceeds {MAX_NOTE_BYTES // (1024 * 1024)} MB safety limit")
         raw = path.read_bytes()
         if not raw.strip():
             raise NoteError("file is empty")

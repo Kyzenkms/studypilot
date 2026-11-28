@@ -14,6 +14,7 @@ import packs
 import planner
 import safety
 from studypilot.config import RunConfig
+from studypilot.integrations import export_anki_csv, export_ics, send_webhook
 from studypilot.monitor import KillSwitch, KilledError, LiveMonitor
 from studypilot.storage import StudyStore, file_sha256
 from tools import NoteError, Toolbox
@@ -349,9 +350,10 @@ class StudyPilotEngine:
         priorities = self.store.get_priority_scores(today=start)
         plan = planner.build_plan(subjects, start, resolved, exam, priorities=priorities)
         self.box.write_output("plan.md", planner.render_plan(plan, resolved, exam_source or "given"))
+        self.box.write_output("study-plan.ics", export_ics(plan, resolved))
         progress["plan"] = plan
         self.box.write_output("progress.json", json.dumps(progress, indent=1))
-        monitor.record_event("plan_written", f"{len(plan)} days, {len(subjects)} subjects")
+        monitor.record_event("plan_written", f"{len(plan)} days, {len(subjects)} subjects (+ICS)")
 
         pack_note = ""
         if plan and plan[0]["kind"] == "study" and not self.cfg.no_pack:
@@ -368,6 +370,9 @@ class StudyPilotEngine:
                     secrets=self.cfg.secrets,
                 )
                 self.box.write_output(f"packs/{plan[0]['date']}.md", pack_md)
+                anki_csv = export_anki_csv(pack_md)
+                if anki_csv.count("\n") > 1:
+                    self.box.write_output("anki-deck.csv", anki_csv)
                 if stats.get("killed"):
                     monitor.update(
                         phase="killed",
@@ -387,6 +392,20 @@ class StudyPilotEngine:
                 pack_note = " Pack skipped: no model API key configured."
 
         trace.log("run_done", days=len(plan), questions=0)
+        webhook_url = os.environ.get("STUDY_WEBHOOK_URL", "").strip()
+        if webhook_url:
+            ok, msg = send_webhook(
+                webhook_url,
+                {
+                    "event": "studypilot_run_done",
+                    "run_id": trace.run_id,
+                    "days": len(plan),
+                    "subjects": len(subjects),
+                    "traps_neutralised": traps_neutralised,
+                },
+                secrets=self.cfg.secrets,
+            )
+            trace.log("webhook_sent", ok=ok, detail=msg)
         span = ""
         if resolved:
             span = f" Exams {min(resolved.values()).isoformat()} to {max(resolved.values()).isoformat()}."
