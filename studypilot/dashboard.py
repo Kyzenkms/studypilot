@@ -104,6 +104,7 @@ _HTML = """<!DOCTYPE html>
 </main>
 <script>
 let currentPack = null;
+let lastPhase = null;
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
@@ -138,6 +139,12 @@ async function refresh() {
     h += '</table>';
     document.getElementById('masteryTable').innerHTML = h;
   }
+  if (st.phase === 'pack_generate' && (!currentPack || !currentPack.subjects || !currentPack.subjects.length)) {
+    document.getElementById('packArea').innerHTML = `<p>Generating daily flashcards &amp; quiz for <strong>${esc(st.current_subject || '...')}</strong> (paced for API quota)...</p>`;
+  } else if (lastPhase === 'pack_generate' && st.phase !== 'pack_generate') {
+    loadPack();
+  }
+  lastPhase = st.phase;
 }
 async function loadPack() {
   const res = await (await fetch('/api/pack')).json();
@@ -149,7 +156,11 @@ async function loadPack() {
   }
   let html = `<h3>Pack: ${esc(res.file)}</h3>`;
   res.subjects.forEach((sub, si) => {
-    html += `<h4>${esc(sub.subject)}</h4><div class="fc-grid">`;
+    html += `<h4>${esc(sub.subject)}</h4>`;
+    if (sub.note) {
+      html += `<p style="color:var(--muted);font-size:13px">${esc(sub.note)}</p>`;
+    }
+    html += `<div class="fc-grid">`;
     sub.flashcards.forEach(c => {
       html += `<div class="fc" onclick="this.classList.toggle('open')"><div class="q">${esc(c.q)}</div><div class="a">${esc(c.a)}</div></div>`;
     });

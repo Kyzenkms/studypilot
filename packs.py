@@ -131,13 +131,17 @@ def build_pack(
             trace.log("killed", phase="pack_generate", subject=subj, reason=str(e))
             break
         except ModelError as e:
+            fallback_md = extractive_fallback_pack(subj, topics, context)
             lines += [
                 f"_Generation failed for {subj} ({e}). Topics to revise "
                 f"from your notes directly: {', '.join(topics)}._",
                 "",
+                fallback_md,
+                "",
             ]
             stats["subjects_failed"] += 1
-            trace.log("pack_subject_failed", subject=subj, reason=str(e))
+            stats["rag_fallbacks"] += 1
+            trace.log("pack_subject_failed", subject=subj, reason=str(e), fallback="extractive")
             continue
         lines += [out.strip(), ""]
         stats["subjects_ok"] += 1
@@ -158,13 +162,16 @@ def parse_pack_markdown(md: str) -> dict[str, Any]:
     for raw in md.splitlines():
         line = raw.strip()
         if line.startswith("# ") and not line.startswith("# Revision pack"):
-            cur_subj = {"subject": line[2:].strip(), "flashcards": [], "quiz": []}
+            cur_subj = {"subject": line[2:].strip(), "flashcards": [], "quiz": [], "note": ""}
             subjects.append(cur_subj)
             section = ""
             cur_q = None
             cur_mcq = None
             continue
         if cur_subj is None:
+            continue
+        if line.startswith("_") and line.endswith("_") and not section:
+            cur_subj["note"] = (cur_subj["note"] + " " + line.strip("_")).strip()
             continue
         if line.lower().startswith("## flashcard"):
             section = "flashcards"
