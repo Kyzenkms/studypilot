@@ -155,6 +155,7 @@ async function loadPack() {
     return;
   }
   let html = `<h3>Pack: ${esc(res.file)}</h3>`;
+  let totalQuiz = 0;
   res.subjects.forEach((sub, si) => {
     html += `<h4>${esc(sub.subject)}</h4>`;
     if (sub.note) {
@@ -166,15 +167,19 @@ async function loadPack() {
     });
     html += `</div><div style="margin-top:14px">`;
     sub.quiz.forEach((q, qi) => {
-      html += `<div class="mcq"><div><strong>Q${qi+1}.</strong> ${esc(q.question)}</div>`;
+      totalQuiz++;
+      html += `<div class="mcq" id="mcq_${si}_${qi}"><div><strong>Q${qi+1}.</strong> ${esc(q.question)}</div>`;
       for (const [k, v] of Object.entries(q.options)) {
         html += `<label class="opt"><input type="radio" name="q_${si}_${qi}" value="${esc(k)}"> ${esc(k)}) ${esc(v)}</label>`;
       }
-      html += `</div>`;
+      html += `<div class="qfb" id="fb_${si}_${qi}" style="font-size:12.5px;margin-top:4px"></div></div>`;
     });
     html += `</div>`;
   });
-  html += `<button class="btn-run" onclick="submitQuiz()">Submit Quiz &amp; Update SM-2 Mastery</button><div id="quizRes" style="margin-top:12px"></div>`;
+  if (totalQuiz > 0) {
+    html += `<button class="btn-run" onclick="submitQuiz()">Submit Quiz &amp; Update SM-2 Mastery</button>`;
+  }
+  html += `<div id="quizRes" style="margin-top:12px"></div>`;
   area.innerHTML = html;
 }
 async function submitQuiz() {
@@ -183,11 +188,18 @@ async function submitQuiz() {
   currentPack.subjects.forEach((sub, si) => {
     sub.quiz.forEach((q, qi) => {
       const sel = document.querySelector(`input[name="q_${si}_${qi}"]:checked`);
-      if (sel) answers[`${si}:${qi}`] = sel.value;
+      const val = sel ? sel.value : '';
+      if (sel) answers[`${si}:${qi}`] = val;
+      const fb = document.getElementById(`fb_${si}_${qi}`);
+      if (fb && q.answer) {
+        const ok = val.toUpperCase() === q.answer.toUpperCase();
+        fb.style.color = ok ? 'var(--lime)' : 'var(--red)';
+        fb.textContent = ok ? 'Correct!' : `Correct answer: ${q.answer}`;
+      }
     });
   });
   const r = await (await fetch('/api/quiz/submit', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({file:currentPack.file, answers})})).json();
-  document.getElementById('quizRes').innerHTML = `<strong>Score: ${r.correct}/${r.total}</strong> — SM-2 mastery updated for ${r.updated_subjects.join(', ') || 'none'}.`;
+  document.getElementById('quizRes').innerHTML = `<strong>Score: ${esc(r.correct)}/${esc(r.total)}</strong> — SM-2 mastery updated for ${esc((r.updated_subjects||[]).join(', ') || 'none')}.`;
   refresh();
 }
 async function killAgent() { await fetch('/api/kill', {method:'POST'}); refresh(); }
