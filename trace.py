@@ -30,7 +30,14 @@ def redact(text: str, secrets: list[str]) -> str:
         if s:
             out = out.replace(s, "[REDACTED]")
     for pat in _SECRET_PATTERNS:
-        out = pat.sub(lambda m: m.group(0).split("=")[0].split(":")[0] + "=[REDACTED]", out)
+        def _repl(m: re.Match[str]) -> str:
+            tok = m.group(0)
+            if "=" in tok:
+                return tok.split("=", 1)[0] + "=[REDACTED]"
+            if ":" in tok:
+                return tok.split(":", 1)[0] + "=[REDACTED]"
+            return "[REDACTED]"
+        out = pat.sub(_repl, out)
     return out
 
 
