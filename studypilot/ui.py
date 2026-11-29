@@ -9,36 +9,34 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 <link rel="stylesheet" href="/assets/diagrams/diagram.css">
 <style>
   :root {
-    --bg: #0c0f14;
-    --rail: #11151c;
-    --surface: rgba(23, 28, 37, 0.78);
-    --surface-solid: #171c25;
-    --surface-2: rgba(33, 40, 52, 0.88);
-    --card: #171c25;
-    --frag: #1f2633;
-    --ink: #eef2f7;
-    --text: #eef2f7;
-    --muted: #8c97a8;
-    --accent: #3fd9b8;
-    --accent-2: #68a4ff;
-    --accent-ink: #051613;
-    --teal: #3fd9b8;
-    --teal-dim: rgba(63, 217, 184, 0.13);
-    --lime: #8ee397;
-    --lime-dim: rgba(142, 227, 151, 0.14);
-    --amber: #f6bd60;
-    --amber-dim: rgba(246, 189, 96, 0.15);
-    --red: #f27474;
-    --red-dim: rgba(242, 116, 116, 0.15);
-    --border: rgba(255, 255, 255, 0.065);
-    --border-strong: rgba(255, 255, 255, 0.14);
-    --grad-accent: linear-gradient(135deg, #3fd9b8 0%, #5ea8ff 100%);
-    --grad-soft: linear-gradient(135deg, rgba(63, 217, 184, 0.12) 0%, rgba(94, 168, 255, 0.08) 100%);
+    --bg: #0b0d11;
+    --rail: #0f1217;
+    --surface: #13161d;
+    --surface-solid: #13161d;
+    --surface-2: #1b1f29;
+    --card: #13161d;
+    --frag: #1b1f29;
+    --ink: #f1f3f5;
+    --text: #f1f3f5;
+    --muted: #8b94a3;
+    --accent: #2dd4bf;
+    --accent-2: #94a3b8;
+    --accent-ink: #071412;
+    --teal: #2dd4bf;
+    --teal-dim: rgba(45, 212, 191, 0.12);
+    --lime: #86efac;
+    --lime-dim: rgba(134, 239, 172, 0.12);
+    --amber: #f59e0b;
+    --amber-dim: rgba(245, 158, 11, 0.12);
+    --red: #f87171;
+    --red-dim: rgba(248, 113, 113, 0.12);
+    --border: rgba(255, 255, 255, 0.075);
+    --border-strong: rgba(255, 255, 255, 0.15);
     --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
     --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     --font-text: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
-    scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+    scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
     scrollbar-width: thin;
   }
 
@@ -72,7 +70,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   @media (max-width: 920px) { .shell { grid-template-columns: 1fr; } .rail { border-right: none; border-bottom: 1px solid var(--border); } }
 
   .rail {
-    background: linear-gradient(180deg, #131720 0%, #0e1117 100%);
+    background: var(--rail);
     border-right: 1px solid var(--border);
     padding: 18px 14px; display: flex; flex-direction: column; justify-content: space-between; gap: 18px;
   }
@@ -83,32 +81,35 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .nav { display: flex; flex-direction: column; gap: 3px; margin-top: 10px; }
   .nav-btn {
     display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%;
-    background: transparent; border: 1px solid transparent; border-radius: 9px;
+    background: transparent; border: 1px solid transparent; border-radius: 8px;
     color: var(--muted); padding: 8px 10px; font-size: 13.5px; font-weight: 500; cursor: pointer;
     text-align: left; transition: background-color 140ms ease, color 140ms ease, transform 120ms var(--ease-out);
   }
   .nav-btn:hover { background: rgba(255,255,255,0.04); color: var(--text); }
   .nav-btn:active { transform: scale(0.98); }
-  .nav-btn.active { background: var(--grad-soft); color: var(--teal); border-color: rgba(63, 217, 184, 0.25); font-weight: 600; }
+  .nav-btn.active { background: rgba(255,255,255,0.08); color: var(--text); border-color: rgba(255, 255, 255, 0.11); font-weight: 600; }
   .nav-left { display: flex; align-items: center; gap: 9px; }
-  .nav-count { font-size: 11px; padding: 1px 7px; border-radius: 6px; background: rgba(255,255,255,0.06); color: var(--muted); }
-  .nav-btn.active .nav-count { background: rgba(63, 217, 184, 0.2); color: var(--teal); }
+  .nav-btn.active .nav-left .ico { color: var(--teal); }
+  .nav-count { font-size: 11px; padding: 1px 6px; border-radius: 5px; background: rgba(255,255,255,0.06); color: var(--muted); }
+  .nav-btn.active .nav-count { background: rgba(255,255,255,0.12); color: var(--text); }
 
-  .rail-status { background: rgba(255,255,255,0.025); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+  .rail-status { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
   .status-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 
-  /* Subtle Semantic Tags (replacing plain round slop circles) */
+  /* Subtle Semantic Indicators */
   .tag {
     display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600;
-    padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border);
-    background: rgba(255,255,255,0.04); color: var(--muted); white-space: nowrap;
+    padding: 2px 7px; border-radius: 5px; border: 1px solid var(--border);
+    background: rgba(255,255,255,0.035); color: var(--muted); white-space: nowrap;
   }
-  .tag.ok { color: var(--lime); background: var(--lime-dim); border-color: rgba(142, 227, 151, 0.28); }
-  .tag.run { color: var(--teal); background: var(--teal-dim); border-color: rgba(63, 217, 184, 0.28); }
-  .tag.warn { color: var(--amber); background: var(--amber-dim); border-color: rgba(246, 189, 96, 0.3); }
-  .tag.kill { color: var(--red); background: var(--red-dim); border-color: rgba(242, 116, 116, 0.32); }
-  .bar-track { height: 5px; background: rgba(0,0,0,0.35); border-radius: 99px; overflow: hidden; margin-top: 6px; }
-  .bar-fill { height: 100%; background: var(--grad-accent); width: 0%; transition: width 240ms var(--ease-out); }
+  .tag.ok { color: var(--lime); background: var(--lime-dim); border-color: rgba(134, 239, 172, 0.25); }
+  .tag.run { color: var(--teal); background: var(--teal-dim); border-color: rgba(45, 212, 191, 0.25); }
+  .tag.warn { color: var(--amber); background: var(--amber-dim); border-color: rgba(245, 158, 11, 0.28); }
+  .tag.kill { color: var(--red); background: var(--red-dim); border-color: rgba(248, 113, 113, 0.3); }
+  .stage-txt { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; white-space: nowrap; }
+  .sdot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: 0 0 auto; }
+  .bar-track { height: 4px; background: rgba(255,255,255,0.07); border-radius: 99px; overflow: hidden; margin-top: 7px; }
+  .bar-fill { height: 100%; background: var(--teal); width: 0%; transition: width 240ms var(--ease-out); }
 
   .rail-actions { display: flex; flex-direction: column; gap: 7px; }
   button, .btn-link {
@@ -119,26 +120,23 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   }
   button:active:not(:disabled), .btn-link:active { transform: scale(0.97); }
   button:disabled { opacity: 0.45; cursor: not-allowed; }
-  .btn-primary { background: var(--grad-accent); color: #051613; }
-  .btn-primary:hover:not(:disabled) { filter: brightness(1.07); }
-  .btn-secondary { background: rgba(255,255,255,0.055); color: var(--text); border-color: var(--border); }
-  .btn-secondary:hover:not(:disabled) { border-color: var(--border-strong); background: rgba(255,255,255,0.095); }
+  .btn-primary { background: #f1f3f5; color: #0b0d11; }
+  .btn-primary:hover:not(:disabled) { background: #ffffff; }
+  .btn-secondary { background: var(--surface-2); color: var(--text); border-color: var(--border); }
+  .btn-secondary:hover:not(:disabled) { border-color: var(--border-strong); background: #232834; }
   .btn-ghost { background: transparent; color: var(--muted); border-color: transparent; }
   .btn-ghost:hover:not(:disabled) { color: var(--text); background: rgba(255,255,255,0.05); }
-  .btn-amber { background: var(--amber-dim); color: var(--amber); border-color: rgba(246,189,96,0.35); }
-  .btn-amber:hover:not(:disabled) { background: rgba(246,189,96,0.22); }
-  .btn-danger { background: rgba(242,116,116,0.9); color: #190707; }
-  .btn-danger:hover:not(:disabled) { background: #ff8686; }
+  .btn-amber { background: var(--amber-dim); color: #fbbf24; border-color: rgba(245, 158, 11, 0.3); }
+  .btn-amber:hover:not(:disabled) { background: rgba(245, 158, 11, 0.2); }
+  .btn-danger { background: rgba(248, 113, 113, 0.13); color: #fca5a5; border-color: rgba(248, 113, 113, 0.28); }
+  .btn-danger:hover:not(:disabled) { background: rgba(248, 113, 113, 0.22); border-color: rgba(248, 113, 113, 0.45); }
   .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 7px; }
   .btn-xs { padding: 3px 8px; font-size: 11px; border-radius: 6px; }
 
-  /* Blended Atmospheric Main Canvas */
+  /* Restrained Atmospheric Canvas (no harsh cyan/blue spots) */
   .main {
     display: flex; flex-direction: column; min-width: 0;
-    background:
-      radial-gradient(ellipse 60% 34% at 18% 0%, rgba(63, 217, 184, 0.085), transparent 72%),
-      radial-gradient(ellipse 50% 32% at 85% 4%, rgba(94, 168, 255, 0.075), transparent 72%),
-      var(--bg);
+    background: radial-gradient(ellipse 80% 35% at 50% -10%, rgba(255, 255, 255, 0.035), transparent 72%), var(--bg);
   }
   .topbar {
     display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
@@ -214,17 +212,17 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .inline-preview { background: rgba(0,0,0,0.28); border: 1px solid var(--border-strong); border-radius: 9px; padding: 12px; margin-top: 12px; display: none; }
   .inline-preview.open { display: block; }
 
-  /* Clean Accent Subject Tag */
+  /* Clean Subject Label (zero rainbow stripes) */
   .subj-chip {
-    display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700;
-    padding: 2px 8px; border-radius: 6px; border-left: 3px solid var(--sc, var(--teal));
-    background: rgba(255,255,255,0.05); color: var(--text); white-space: nowrap;
+    display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600;
+    padding: 2px 7px; border-radius: 5px; background: rgba(255,255,255,0.065);
+    color: var(--text); white-space: nowrap; letter-spacing: 0.01em;
   }
 
-  /* Interactive Mini Calendar (inspired by design-taste-frontend/assets/ui/calendar) */
+  /* Interactive Mini Calendar (calm monochrome craft) */
   .mini-cal {
-    background: linear-gradient(180deg, rgba(255,255,255,0.03) 0%, rgba(0,0,0,0.18) 100%);
-    border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
+    background: rgba(0, 0, 0, 0.24);
+    border: 1px solid var(--border); border-radius: 11px; padding: 12px 13px;
   }
   .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
   .cal-title { font-size: 13.5px; font-weight: 700; letter-spacing: -0.01em; }
@@ -232,35 +230,35 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .cal-dow, .cal-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; text-align: center; }
   .cal-dow span { font-size: 11px; font-weight: 600; color: var(--muted); padding-bottom: 5px; }
   .cal-d {
-    position: relative; height: 32px; display: grid; place-items: center; border-radius: 8px;
+    position: relative; height: 31px; display: grid; place-items: center; border-radius: 8px;
     font-size: 12.5px; font-weight: 500; color: var(--text); cursor: pointer; border: 1px solid transparent;
     background: transparent; padding: 0; transition: background-color 120ms ease, border-color 120ms ease;
   }
-  .cal-d:hover { background: rgba(255,255,255,0.06); }
+  .cal-d:hover { background: rgba(255,255,255,0.07); }
   .cal-d.out { color: rgba(255,255,255,0.22); }
-  .cal-d.today { border-color: rgba(255,255,255,0.25); font-weight: 700; }
-  .cal-d.has-plan { background: rgba(63, 217, 184, 0.08); color: #b4f2e4; }
-  .cal-d.has-exam { box-shadow: inset 0 0 0 1.5px var(--amber); color: var(--amber); font-weight: 700; }
-  .cal-d.selected { background: var(--grad-accent) !important; color: #051613 !important; font-weight: 700; border-color: transparent; }
+  .cal-d.today { border-color: rgba(255,255,255,0.28); font-weight: 700; }
+  .cal-d.has-plan { background: rgba(255, 255, 255, 0.035); }
+  .cal-d.has-exam { box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.65); color: #fbbf24; font-weight: 700; }
+  .cal-d.selected { background: #f1f3f5 !important; color: #0b0d11 !important; font-weight: 700; border-color: transparent; box-shadow: none; }
   .cal-dot-row { position: absolute; bottom: 2px; display: flex; gap: 2px; }
-  .cal-pip { width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: 0.9; }
+  .cal-pip { width: 3.5px; height: 3.5px; border-radius: 50%; background: currentColor; opacity: 0.85; }
 
-  /* Balanced Single-Row Horizontal Exam Horizon (Zero Orphan Cards!) */
+  /* Balanced Single-Row Horizontal Exam Horizon (uniform hairline cards) */
   .horizon-row { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 14px; }
   .horizon-card {
-    flex: 1 0 155px; min-width: 155px; background: var(--surface); border: 1px solid var(--border);
-    border-top: 2px solid var(--sc, var(--teal)); border-radius: 10px; padding: 10px 12px;
+    flex: 1 0 150px; min-width: 150px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 11px 13px; transition: border-color 140ms ease;
   }
+  .horizon-card:hover { border-color: var(--border-strong); }
 
-  /* Focus Timer & Slider */
+  /* Clean Matte Focus Timer & Slider */
   .timer-card {
-    background: linear-gradient(145deg, rgba(63, 217, 184, 0.09) 0%, rgba(94, 168, 255, 0.07) 100%);
-    border: 1px solid rgba(63, 217, 184, 0.22); border-radius: 13px; padding: 15px 17px; margin-bottom: 14px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 15px 17px; margin-bottom: 14px;
   }
   .timer-clock { font-family: var(--mono); font-size: 32px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; }
-  .seg-bar { display: inline-flex; gap: 2px; padding: 3px; border-radius: 8px; background: rgba(0,0,0,0.3); border: 1px solid var(--border); }
+  .seg-bar { display: inline-flex; gap: 2px; padding: 3px; border-radius: 8px; background: rgba(0,0,0,0.32); border: 1px solid var(--border); }
   .seg-btn { padding: 4px 9px; font-size: 11.5px; border-radius: 6px; background: transparent; color: var(--muted); border: none; font-weight: 600; cursor: pointer; }
-  .seg-btn.active { background: rgba(255,255,255,0.12); color: var(--text); }
+  .seg-btn.active { background: rgba(255,255,255,0.14); color: var(--text); }
 
   /* Collapsible Subject Accordion inside Selected Day Agenda (Zero Long Scroll!) */
   .subj-group { border-bottom: 1px solid var(--border); padding: 9px 0; }
@@ -305,8 +303,8 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     background: rgba(0,0,0,0.28); border: 1px solid var(--border); border-radius: 8px; padding: 11px;
   }
 
-  .meter { height: 6px; background: rgba(0,0,0,0.35); border-radius: 99px; overflow: hidden; border: 1px solid var(--border); min-width: 64px; }
-  .meter-fill { height: 100%; border-radius: 99px; background: var(--grad-accent); }
+  .meter { height: 5px; background: rgba(255,255,255,0.07); border-radius: 99px; overflow: hidden; min-width: 64px; }
+  .meter-fill { height: 100%; border-radius: 99px; background: var(--teal); }
 
   .md-rich { font-size: 13.5px; line-height: 1.62; color: var(--text); }
   .md-rich h3, .md-rich h4 { margin: 11px 0 5px; font-size: 14px; font-weight: 700; color: var(--teal); }
@@ -331,7 +329,12 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .topic-row.checked span.topic-txt { text-decoration: line-through; color: var(--muted); }
   .topic-chk { display: flex; align-items: center; gap: 7px; cursor: pointer; min-width: 0; flex: 1; margin: 0; color: inherit; font-size: 12.8px; }
   .topic-chk input { width: auto; margin: 0; accent-color: var(--teal); cursor: pointer; }
-  .recall-card { background: linear-gradient(145deg, rgba(94, 168, 255, 0.08) 0%, rgba(63, 217, 184, 0.06) 100%); border: 1px solid rgba(94, 168, 255, 0.25); border-radius: 10px; padding: 12px 13px; margin-bottom: 11px; }
+  .recall-card { background: rgba(255, 255, 255, 0.025); border: 1px solid var(--border); border-radius: 10px; padding: 12px 13px; margin-bottom: 11px; }
+  .rate-bar { display: inline-flex; gap: 2px; padding: 2px; border-radius: 7px; background: rgba(0,0,0,0.3); border: 1px solid var(--border); }
+  .rate-btn { padding: 4px 8px; font-size: 11.5px; font-weight: 600; border-radius: 5px; background: transparent; color: var(--muted); border: none; cursor: pointer; }
+  .rate-btn:hover { background: rgba(255,255,255,0.08); color: var(--text); }
+  .rate-btn.easy:hover { background: var(--teal-dim); color: var(--teal); }
+  .rate-btn.forgot:hover { background: var(--red-dim); color: #fca5a5; }
 
   label { display: block; font-size: 12.5px; color: var(--muted); margin-bottom: 10px; }
   input[type="text"], input[type="password"], input[type="number"], input[type="date"], input:not([type]), select, textarea {
@@ -339,8 +342,8 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     border: 1px solid var(--border); background: rgba(0,0,0,0.26); color: var(--text);
     font-size: 13.5px; font-family: inherit; transition: border-color 140ms ease;
   }
-  input[type="range"] { width: 100%; accent-color: var(--teal); cursor: pointer; }
-  input:focus, select:focus, textarea:focus { border-color: var(--teal); outline: none; }
+  input[type="range"] { width: 100%; accent-color: #f1f3f5; cursor: pointer; }
+  input:focus, select:focus, textarea:focus { border-color: var(--border-strong); outline: none; }
 
   /* Chat Shell */
   .chat-grid { display: grid; grid-template-columns: 225px 1fr; gap: 14px; }
@@ -352,13 +355,13 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .sess-btn:hover { background: rgba(255,255,255,0.05); color: var(--text); }
-  .sess-btn.active { background: var(--grad-soft); color: var(--teal); border-color: rgba(63, 217, 184, 0.25); }
+  .sess-btn.active { background: rgba(255,255,255,0.08); color: var(--text); border-color: rgba(255,255,255,0.12); font-weight: 600; }
   .ctx-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--border); }
   @media (max-width: 640px) { .ctx-bar { grid-template-columns: 1fr; } }
   .chat-log { height: 375px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 12px; background: rgba(0,0,0,0.25); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 10px; }
   .bubble { max-width: 86%; padding: 11px 14px; border-radius: 11px; font-size: 13.5px; line-height: 1.55; }
-  .bubble.user { align-self: flex-end; background: rgba(63,217,184,0.14); border: 1px solid rgba(63, 217, 184, 0.28); white-space: pre-wrap; }
-  .bubble.bot { align-self: flex-start; background: rgba(255,255,255,0.04); border: 1px solid var(--border); }
+  .bubble.user { align-self: flex-end; background: rgba(255,255,255,0.08); border: 1px solid var(--border-strong); white-space: pre-wrap; }
+  .bubble.bot { align-self: flex-start; background: rgba(255,255,255,0.03); border: 1px solid var(--border); }
   .sources-toggle { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--border); }
   .src-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
   .src-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; padding: 3px 8px; border-radius: 6px; background: rgba(0,0,0,0.3); border: 1px solid var(--border); color: var(--muted); }
@@ -371,7 +374,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     cursor: pointer; text-align: left; display: flex; align-items: center; gap: 10px;
   }
   .prov-card:hover { border-color: var(--border-strong); background: rgba(255,255,255,0.05); }
-  .prov-card.active { border-color: var(--teal); background: var(--grad-soft); }
+  .prov-card.active { border-color: var(--border-strong); background: rgba(255,255,255,0.08); }
 
   .toast-wrap { position: fixed; right: 20px; bottom: 20px; z-index: 60; display: flex; flex-direction: column; gap: 8px; }
   .toast {
@@ -601,8 +604,8 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
             <!-- Live Interactive Study Focus Timer -->
             <div class="timer-card">
               <div class="section-head" style="margin-bottom:8px">
-                <h2><span class="ico" style="-webkit-mask-image:url('/assets/icons/ui-clock.svg');mask-image:url('/assets/icons/ui-clock.svg');color:var(--teal)"></span>Live Study Focus Timer</h2>
-                <span class="tag run num" id="loggedFocusStat">0m logged</span>
+                <h2><span class="ico" style="-webkit-mask-image:url('/assets/icons/ui-clock.svg');mask-image:url('/assets/icons/ui-clock.svg');color:var(--muted)"></span>Focus Timer</h2>
+                <span class="num" style="font-size:12px;color:var(--muted)" id="loggedFocusStat">0m logged</span>
               </div>
               <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px">
                 <div class="timer-clock num" id="timerDisplay">25:00</div>
@@ -1042,13 +1045,13 @@ function renderWsDeadlineControls() {
     chips.innerHTML = subjects.map(s => {
       const dt = lastExamDates[s.toUpperCase()] || 'unset';
       const act = s === wsEditSubj;
-      return `<button type="button" class="btn-xs ${act?'btn-primary':'btn-secondary'}" style="border-left:3px solid ${subjColor(s)}" data-subj="${esc(s)}" onclick="selectWsSubject(this.dataset.subj)">${esc(s)} · <span class="num">${esc(dt.slice(5) || dt)}</span></button>`;
+      return `<button type="button" class="btn-xs ${act?'btn-primary':'btn-secondary'}" data-subj="${esc(s)}" onclick="selectWsSubject(this.dataset.subj)">${esc(s)} · <span class="num">${esc(dt.slice(5) || dt)}</span></button>`;
     }).join('');
   }
   if (sd) {
     sd.innerHTML = subjects.map(s => {
       const dt = lastExamDates[s.toUpperCase()] || '';
-      return `<label style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><span class="subj-chip" style="--sc:${subjColor(s)};min-width:56px">${esc(s)}</span><input class="subj-date" data-subj="${esc(s)}" type="date" value="${esc(dt)}" onchange="lastExamDates[this.dataset.subj.toUpperCase()]=this.value;renderWsDeadlineControls();renderAllCalendars();" style="margin:0;flex:1"></label>`;
+      return `<label style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><span class="subj-chip" style="min-width:56px">${esc(s)}</span><input class="subj-date" data-subj="${esc(s)}" type="date" value="${esc(dt)}" onchange="lastExamDates[this.dataset.subj.toUpperCase()]=this.value;renderWsDeadlineControls();renderAllCalendars();" style="margin:0;flex:1"></label>`;
     }).join('');
   }
 }
@@ -1128,13 +1131,13 @@ function renderSelectedDayAgenda() {
   const minsPerItem = Math.max(5, Math.round(dailyStudyMins / totalItems));
 
   let h = `<div style="padding-bottom:10px;margin-bottom:8px;border-bottom:1px solid var(--border)">`;
-  h += `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><div><strong class="num" style="font-size:15px">${esc(dayObj.date)}</strong> <span class="tag run" style="margin-left:4px">${esc(dayObj.kind)}</span></div>${isDone ? '<span class="tag ok">Day Completed</span>' : `<button class="btn-primary btn-xs" onclick="markDone('${esc(dayObj.date)}')">Complete Day &amp; Reshuffle</button>`}</div>`;
+  h += `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><div style="display:flex;align-items:center;gap:8px"><strong class="num" style="font-size:15px">${esc(dayObj.date)}</strong><span style="font-size:12px;color:var(--muted)">${esc(dayObj.kind)}</span></div>${isDone ? '<span style="font-size:12px;font-weight:600;color:var(--lime)">Completed</span>' : `<button class="btn-secondary btn-xs" onclick="markDone('${esc(dayObj.date)}')">Complete Day &amp; Reshuffle</button>`}</div>`;
   h += `<div style="display:flex;align-items:center;gap:10px;margin-top:7px"><div class="meter" style="flex:1"><div class="meter-fill" style="width:${pct}%"></div></div><span class="num" style="font-size:11.5px;color:var(--muted)">${doneCount}/${(dayObj.items||[]).length} done · ~${dailyStudyMins}m</span></div></div>`;
 
   subEntries.forEach(([subj, items], idx) => {
     const subDone = items.filter(x => isDone || lastDoneTopics.has(`${dayObj.date}::${x.full}`)).length;
     const estMins = Math.max(10, items.length * minsPerItem);
-    h += `<details class="subj-group"${idx === 0 ? ' open' : ''}><summary><span style="display:inline-flex;align-items:center;gap:8px"><span class="subj-chip" style="--sc:${subjColor(subj)}">${esc(subj)}</span><span class="num" style="color:var(--muted);font-size:12px">${subDone}/${items.length} done</span></span><span class="tag num">~${estMins}m</span></summary><div class="topic-mini-list" style="margin-left:4px;padding-left:8px">${items.map(x => {
+    h += `<details class="subj-group"${idx === 0 ? ' open' : ''}><summary><span style="display:inline-flex;align-items:center;gap:8px"><span class="subj-chip">${esc(subj)}</span><span class="num" style="color:var(--muted);font-size:12px">${subDone}/${items.length} done</span></span><span class="num" style="font-size:12px;color:var(--muted)">~${estMins}m</span></summary><div class="topic-mini-list" style="margin-left:4px;padding-left:8px">${items.map(x => {
       const checked = isDone || lastDoneTopics.has(`${dayObj.date}::${x.full}`);
       return `<div class="topic-row ${checked?'checked':''}"><label class="topic-chk"><input type="checkbox" ${checked?'checked':''} data-d="${esc(dayObj.date)}" data-f="${esc(x.full)}" data-s="${esc(subj)}" data-t="${esc(x.topic)}" onchange="toggleTopicDone(this.dataset.d,this.dataset.f,this.dataset.s,this.dataset.t)"><span class="topic-txt">${esc(x.topic)}</span></label><div class="actions-row"><button type="button" class="btn-ghost btn-xs" title="Start Focus Timer on this" data-s="${esc(subj)}" data-t="${esc(x.topic)}" onclick="focusTopicTimer(this.dataset.s,this.dataset.t)">&#9654; ${minsPerItem}m</button><button type="button" class="btn-secondary btn-xs" title="Ask AI about this topic" data-s="${esc(subj)}" data-t="${esc(x.topic)}" onclick="askAboutTopic(this.dataset.s,this.dataset.t)">?</button></div></div>`;
     }).join('')}</div></details>`;
@@ -1304,7 +1307,7 @@ async function loadFiles() {
       const sec = f.status === 'quarantined'
         ? `<span class="tag kill">quarantined</span>`
         : (f.traps_removed > 0 || f.zw_removed > 0 ? `<span class="tag warn">sanitised (${f.traps_removed}L, ${f.zw_removed}zw)</span>` : `<span class="tag ok">clean</span>`);
-      h += `<tr><td><div class="file-cell">${fileAssetHtml(f.filename)}<div style="min-width:0"><span class="file-name" title="${esc(f.filename)}">${esc(f.filename)}</span><div class="file-meta num">${esc(f.clean_chars)} chars</div></div></div></td><td><span class="subj-chip" style="--sc:${subjColor(f.subject)}">${esc(f.subject)}</span></td><td class="num">${esc((f.topics||[]).length)}</td><td>${sec}</td><td><div class="actions-row"><button class="btn-secondary btn-xs" onclick="previewFile(${idx})">Inspect</button><button class="btn-ghost btn-xs" data-fn="${esc(f.filename)}" onclick="archiveFile(this.dataset.fn)">Archive</button></div></td></tr>`;
+      h += `<tr><td><div class="file-cell">${fileAssetHtml(f.filename)}<div style="min-width:0"><span class="file-name" title="${esc(f.filename)}">${esc(f.filename)}</span><div class="file-meta num">${esc(f.clean_chars)} chars</div></div></div></td><td><span class="subj-chip">${esc(f.subject)}</span></td><td class="num">${esc((f.topics||[]).length)}</td><td>${sec}</td><td><div class="actions-row"><button class="btn-secondary btn-xs" onclick="previewFile(${idx})">Inspect</button><button class="btn-ghost btn-xs" data-fn="${esc(f.filename)}" onclick="archiveFile(this.dataset.fn)">Archive</button></div></td></tr>`;
     });
     tb.innerHTML = h + '</tbody></table>';
   }
@@ -1335,8 +1338,10 @@ function renderCountdownStrip(subjects) {
     const dt = lastExamDates[s.toUpperCase()] || '';
     const dl = daysUntil(dt);
     const sst = stMap[s];
-    const scoreTag = sst && sst.submitted ? `<span class="tag ok num">${sst.correct}/${sst.total}</span>` : `<span class="tag">Pending</span>`;
-    return `<div class="horizon-card" style="--sc:${subjColor(s)}"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px"><strong style="font-size:13.5px">${esc(s)}</strong>${scoreTag}</div><div class="num" style="font-size:17px;font-weight:700">${dl === null ? 'No date' : (dl >= 0 ? dl + 'd left' : 'Past due')}</div><div class="num" style="font-size:11.5px;color:var(--muted)">${esc(dt || 'Pick date')}</div></div>`;
+    const scoreTxt = sst && sst.submitted
+      ? `<span class="num" style="font-size:11.5px;font-weight:600;color:var(--lime)">${sst.correct}/${sst.total}</span>`
+      : `<span style="font-size:11.5px;color:var(--muted)">Pending</span>`;
+    return `<div class="horizon-card"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px"><strong style="font-size:13.5px">${esc(s)}</strong>${scoreTxt}</div><div class="num" style="font-size:17px;font-weight:700">${dl === null ? 'No date' : (dl >= 0 ? dl + 'd left' : 'Past due')}</div><div class="num" style="font-size:11.5px;color:var(--muted)">${esc(dt || 'Pick date')}</div></div>`;
   }).join('');
 }
 
@@ -1395,18 +1400,19 @@ function renderMasteryTable() {
   const examDl = daysUntil(examDt);
   const whyText = examDl !== null ? `Exam in ${examDl}d` : 'Active queue';
 
-  let h = `<div class="recall-card"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;flex-wrap:wrap"><div style="display:flex;align-items:center;gap:6px"><span class="subj-chip" style="--sc:${subjColor(activeItem.subject)}">${esc(activeItem.subject)}</span><span class="tag ${stCls}">${esc(stLabel)}</span></div><span style="font-size:11.5px;color:var(--muted)" class="num">${esc(friendlyDue(activeItem.due_date))} · ${esc(whyText)}</span></div>`;
+  let h = `<div class="recall-card"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;flex-wrap:wrap"><div style="display:flex;align-items:center;gap:8px"><span class="subj-chip">${esc(activeItem.subject)}</span><span class="stage-txt" style="color:${stCls==='ok'?'var(--lime)':(stCls==='run'?'var(--teal)':'var(--muted)')}"><span class="sdot"></span>${esc(stLabel)}</span></div><span style="font-size:11.5px;color:var(--muted)" class="num">${esc(friendlyDue(activeItem.due_date))} · ${esc(whyText)}</span></div>`;
   h += `<div style="font-weight:600;font-size:13.5px;margin-bottom:8px">${esc(activeItem.topic || activeItem.topic_key)}</div>`;
   h += `<div id="recallHintBox" style="display:none;margin-bottom:8px;padding:8px 10px;border-radius:7px;background:rgba(0,0,0,0.28);border:1px solid var(--border);max-height:110px;overflow-y:auto"></div>`;
-  h += `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap"><button type="button" class="btn-secondary btn-xs" data-s="${esc(activeItem.subject)}" data-t="${esc(activeItem.topic)}" onclick="revealRecallHint(this.dataset.s,this.dataset.t)">Show Note Hint</button><div class="actions-row"><button type="button" class="btn-danger btn-xs" data-s="${esc(activeItem.subject)}" data-t="${esc(activeItem.topic)}" onclick="rateMastery(this.dataset.s,this.dataset.t,1)">Forgot</button><button type="button" class="btn-amber btn-xs" data-s="${esc(activeItem.subject)}" data-t="${esc(activeItem.topic)}" onclick="rateMastery(this.dataset.s,this.dataset.t,3)">Hard</button><button type="button" class="btn-secondary btn-xs" data-s="${esc(activeItem.subject)}" data-t="${esc(activeItem.topic)}" onclick="rateMastery(this.dataset.s,this.dataset.t,4)">Good</button><button type="button" class="btn-primary btn-xs" data-s="${esc(activeItem.subject)}" data-t="${esc(activeItem.topic)}" onclick="rateMastery(this.dataset.s,this.dataset.t,5)">Easy</button></div></div></div>`;
+  h += `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap"><button type="button" class="btn-secondary btn-xs" data-s="${esc(activeItem.subject)}" data-t="${esc(activeItem.topic)}" onclick="revealRecallHint(this.dataset.s,this.dataset.t)">Show Note Hint</button><div class="rate-bar"><button type="button" class="rate-btn forgot" data-s="${esc(activeItem.subject)}" data-t="${esc(activeItem.topic)}" onclick="rateMastery(this.dataset.s,this.dataset.t,1)">Forgot</button><button type="button" class="rate-btn" data-s="${esc(activeItem.subject)}" data-t="${esc(activeItem.topic)}" onclick="rateMastery(this.dataset.s,this.dataset.t,3)">Hard</button><button type="button" class="rate-btn" data-s="${esc(activeItem.subject)}" data-t="${esc(activeItem.topic)}" onclick="rateMastery(this.dataset.s,this.dataset.t,4)">Good</button><button type="button" class="rate-btn easy" data-s="${esc(activeItem.subject)}" data-t="${esc(activeItem.topic)}" onclick="rateMastery(this.dataset.s,this.dataset.t,5)">Easy</button></div></div></div>`;
 
   h += '<table><thead><tr><th>Queue Topic</th><th>Stage</th><th>When</th></tr></thead><tbody>';
   for (const r of rows.slice(0, 25)) {
     const [rLabel, rCls] = rhythmLabel(r.interval_days, r.last_score);
     const isCur = r.topic_key === activeItem.topic_key;
-    h += `<tr style="cursor:pointer;${isCur?'background:rgba(63,217,184,0.08)':''}" data-k="${esc(r.topic_key)}" onclick="selectRecallTopic(this.dataset.k)">
-      <td><div style="max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:${isCur?'700':'500'}" title="Click to practice">${esc(r.topic || r.topic_key)}</div></td>
-      <td><span class="tag ${rCls}">${esc(rLabel)}</span></td>
+    const dotCol = rCls === 'ok' ? 'var(--lime)' : (rCls === 'run' ? 'var(--teal)' : (rCls === 'warn' ? 'var(--amber)' : 'var(--muted)'));
+    h += `<tr style="cursor:pointer;${isCur?'background:rgba(255,255,255,0.045)':''}" data-k="${esc(r.topic_key)}" onclick="selectRecallTopic(this.dataset.k)">
+      <td><div style="max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:${isCur?'600':'400'}" title="Click to practice">${esc(r.topic || r.topic_key)}</div></td>
+      <td><span class="stage-txt" style="color:${dotCol}"><span class="sdot"></span>${esc(rLabel)}</span></td>
       <td style="white-space:nowrap;font-size:12px;color:var(--muted)">${esc(friendlyDue(r.due_date))}</td>
     </tr>`;
   }
@@ -1472,7 +1478,7 @@ async function refresh() {
     let qh = `<p style="margin:0 0 8px;font-size:12.5px">Attempts: <strong class="num">${esc(qs.attempts)}</strong> · Avg accuracy: <strong class="lime num">${esc(qs.avg_pct)}%</strong></p><table><thead><tr><th>Subject</th><th>Score</th><th>Accuracy</th></tr></thead><tbody>`;
     for (const a of (qs.recent || []).slice(0, 10)) {
       const pct = Number(a.score_pct || 0);
-      qh += `<tr><td><span class="subj-chip" style="--sc:${subjColor(a.subject)}">${esc(a.subject)}</span></td><td class="num">${esc(a.correct)}/${esc(a.total)}</td><td><div style="display:flex;align-items:center;gap:8px"><div class="meter" style="flex:1"><div class="meter-fill" style="width:${pct}%"></div></div><span class="num" style="min-width:34px;text-align:right">${pct}%</span></div></td></tr>`;
+      qh += `<tr><td><span class="subj-chip">${esc(a.subject)}</span></td><td class="num">${esc(a.correct)}/${esc(a.total)}</td><td><div style="display:flex;align-items:center;gap:8px"><div class="meter" style="flex:1"><div class="meter-fill" style="width:${pct}%"></div></div><span class="num" style="min-width:34px;text-align:right">${pct}%</span></div></td></tr>`;
     }
     document.getElementById('quizStats').innerHTML = qh + '</tbody></table>';
   }
@@ -1536,7 +1542,7 @@ function renderPack() {
   let html = `<div class="section-head"><div><h2 style="margin:0"><span class="ico" style="-webkit-mask-image:url('/assets/icons/ui-book-open.svg');mask-image:url('/assets/icons/ui-book-open.svg');color:var(--teal)"></span>Study Studio · ${esc(currentPack.file)}</h2><div style="font-size:12px;color:var(--muted);margin-top:3px">Submitted: <strong class="num" style="color:var(--lime)">${submittedNames.length}/${subs.length}</strong> &middot; Pending: <strong class="num" style="color:var(--amber)">${pendingNames.length}</strong> &middot; Marked for help: <strong class="num" style="color:var(--amber)">${studyFlags.length}</strong></div></div><div style="display:flex;gap:7px;flex-wrap:wrap"><button class="btn-amber btn-sm" onclick="askAiAboutFlags('')"><span class="ico ico-sm" style="-webkit-mask-image:url('/assets/icons/ui-sparkles.svg');mask-image:url('/assets/icons/ui-sparkles.svg')"></span>Ask AI About Marked (${studyFlags.length})</button><button class="btn-primary btn-sm" id="btnCatchup" onclick="runCatchup()">AI Catch-Up Briefing</button></div></div>`;
 
   if (currentCatchup) {
-    html += `<div style="background:var(--grad-soft);border:1px solid rgba(63,217,184,0.3);border-radius:10px;padding:13px 15px;margin-bottom:14px"><div class="section-head" style="margin-bottom:6px"><strong style="color:var(--teal);font-size:13.5px">AI Catch-Up Coaching (${esc((currentCatchup.pending||[]).length)} pending · ${esc(currentCatchup.flagged_count || 0)} marked for study)</strong><button class="btn-secondary btn-xs" onclick="currentCatchup=null;renderPack()">Hide</button></div><div class="md-rich" style="max-height:240px;overflow-y:auto">${renderSafeMd(currentCatchup.catchup_md)}</div></div>`;
+    html += `<div style="background:rgba(255,255,255,0.03);border:1px solid var(--border-strong);border-radius:10px;padding:13px 15px;margin-bottom:14px"><div class="section-head" style="margin-bottom:6px"><strong style="color:var(--text);font-size:13.5px">AI Catch-Up Coaching (${esc((currentCatchup.pending||[]).length)} pending · ${esc(currentCatchup.flagged_count || 0)} marked for study)</strong><button class="btn-secondary btn-xs" onclick="currentCatchup=null;renderPack()">Hide</button></div><div class="md-rich" style="max-height:240px;overflow-y:auto">${renderSafeMd(currentCatchup.catchup_md)}</div></div>`;
   }
 
   // Subject switcher + Mode switch (Compact — eliminates vertical sprawl across all 7 subjects!)
@@ -1545,7 +1551,7 @@ function renderPack() {
     const sst = stMap[s.subject];
     const isSel = (activeSubjFilter === 'ALL' && idx === 0) || activeSubjFilter === s.subject;
     const tag = sst && sst.submitted ? ` · ${sst.correct}/${sst.total}` : ' · Pending';
-    html += `<button class="btn-xs ${isSel?'btn-primary':'btn-secondary'}" style="border-left:3px solid ${subjColor(s.subject)}" data-subj="${esc(s.subject)}" onclick="setSubjFilter(this.dataset.subj)">${esc(s.subject)}${esc(tag)}</button>`;
+    html += `<button class="btn-xs ${isSel?'btn-primary':'btn-secondary'}" data-subj="${esc(s.subject)}" onclick="setSubjFilter(this.dataset.subj)">${esc(s.subject)}${esc(tag)}</button>`;
   });
   html += `</div><div class="seg-bar"><button class="seg-btn ${packViewMode==='quiz'?'active':''}" onclick="packViewMode='quiz';renderPack()">Quiz &amp; Flag</button><button class="seg-btn ${packViewMode==='cards'?'active':''}" onclick="packViewMode='cards';renderPack()">Flashcard Deck (${allCards.length})</button></div></div>`;
 
@@ -1554,7 +1560,7 @@ function renderPack() {
     const card = allCards[deckIndex];
     const fOn = isFlagged(card.key);
     html += `<div style="margin-bottom:14px"><div class="deck-stage" onclick="deckFlipped=!deckFlipped;renderPack()">`;
-    html += `<div style="display:flex;justify-content:center;align-items:center;gap:8px;margin-bottom:10px"><span class="subj-chip" style="--sc:${subjColor(card.subj)}">${esc(card.subj)}</span><span class="tag ${deckFlipped?'ok':'run'}">${deckFlipped?'ANSWER':'QUESTION'}</span><span class="num" style="font-size:11.5px;color:var(--muted)">${deckIndex+1} / ${allCards.length}</span></div>`;
+    html += `<div style="display:flex;justify-content:center;align-items:center;gap:8px;margin-bottom:10px"><span class="subj-chip">${esc(card.subj)}</span><span style="font-size:11.5px;font-weight:600;color:${deckFlipped?'var(--lime)':'var(--muted)'}">${deckFlipped?'ANSWER':'QUESTION'}</span><span class="num" style="font-size:11.5px;color:var(--muted)">${deckIndex+1} / ${allCards.length}</span></div>`;
     html += `<div style="font-size:16px;font-weight:600;max-width:60ch;margin:0 auto;color:${deckFlipped?'var(--lime)':'var(--text)'}">${esc(deckFlipped?card.a:card.q)}</div>`;
     html += `</div><div style="display:flex;justify-content:center;gap:8px;margin-top:10px;flex-wrap:wrap">`;
     html += `<button class="btn-secondary btn-sm" onclick="deckIndex=(deckIndex-1+allCardsCount)%allCardsCount;deckFlipped=false;renderPack()">Previous</button>`;
@@ -1574,7 +1580,7 @@ function renderPack() {
       ? `<span class="tag ok">Submitted &middot; ${esc(sst.correct)}/${esc(sst.total)} (${esc(sst.score_pct)}%)</span>`
       : `<span class="tag warn">Not Submitted</span>`;
 
-    html += `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"><div style="display:flex;align-items:center;gap:8px"><span class="subj-chip" style="--sc:${subjColor(sub.subject)}">${esc(sub.subject)}</span><strong>Quiz &amp; Study Help Flags</strong></div>${statusPill}</div>`;
+    html += `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"><div style="display:flex;align-items:center;gap:8px"><span class="subj-chip">${esc(sub.subject)}</span><strong>Quiz &amp; Study Help Flags</strong></div>${statusPill}</div>`;
     if (sub.note) html += `<p style="color:var(--muted);font-size:12.5px;margin:0 0 10px">${esc(sub.note)}</p>`;
 
     const quizzes = sub.quiz || [];
@@ -1646,10 +1652,10 @@ async function runCatchup() {
 function renderChatFlagsBanner() {
   const pb = document.getElementById('chatProgressBar');
   if (pb) {
-    const qStr = lastQuizSummary.attempts > 0 ? `Quiz avg: ${lastQuizSummary.avg_pct}% (${lastQuizSummary.attempts} runs)` : 'No quizzes graded yet';
-    const fStr = `Focus logged: ${lastFocusSummary.total_minutes || 0}m`;
-    const dStr = `Schedule: ${lastDoneDays.size}/${lastPlanDays.length}d done`;
-    pb.innerHTML = `<span class="tag ok">AI Memory Active</span><span class="tag num">${esc(qStr)}</span><span class="tag num">${esc(fStr)}</span><span class="tag num">${esc(dStr)}</span>`;
+    const qStr = lastQuizSummary.attempts > 0 ? `Quiz avg ${lastQuizSummary.avg_pct}% (${lastQuizSummary.attempts})` : 'No quizzes yet';
+    const fStr = `${lastFocusSummary.total_minutes || 0}m focus logged`;
+    const dStr = `${lastDoneDays.size}/${lastPlanDays.length}d scheduled done`;
+    pb.innerHTML = `<span class="stage-txt" style="color:var(--lime)"><span class="sdot"></span>Progress memory</span><span style="color:var(--muted)">&middot;</span><span class="num">${esc(qStr)}</span><span style="color:var(--muted)">&middot;</span><span class="num">${esc(fStr)}</span><span style="color:var(--muted)">&middot;</span><span class="num">${esc(dStr)}</span>`;
   }
   const bar = document.getElementById('chatFlagsBar');
   if (!bar) return;
