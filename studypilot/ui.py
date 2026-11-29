@@ -676,10 +676,14 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
             <div id="chatProgressBar" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;font-size:12px;color:var(--muted)"></div>
             <div id="chatFlagsBar" style="display:none;margin-bottom:10px;padding:8px 10px;border-radius:9px;background:var(--amber-dim);border:1px solid rgba(246,189,96,0.3);font-size:12px"></div>
             <div class="chat-log" id="chatBox"></div>
+            <div id="attachChip" style="display:none;margin-bottom:8px;padding:8px 10px;border-radius:9px;background:var(--surface-2,rgba(255,255,255,0.04));border:1px solid var(--border,rgba(255,255,255,0.12));font-size:12px"></div>
             <div style="display:flex;gap:8px">
               <input id="chatInput" placeholder="Ask about your notes or flagged questions..." style="margin:0;flex:1" onkeydown="if(event.key==='Enter')sendChat()">
+              <input type="file" id="chatFile" hidden accept=".md,.txt,.pdf,.json,.csv,.html,.htm" onchange="onChatFileChosen(this)">
+              <button class="btn-secondary" id="btnChatAttach" onclick="document.getElementById('chatFile').click()">Attach</button>
               <button class="btn-primary" id="btnChatSend" onclick="sendChat()"><span class="ico ico-sm" style="-webkit-mask-image:url('/assets/icons/ui-sparkles.svg');mask-image:url('/assets/icons/ui-sparkles.svg')"></span>Send</button>
             </div>
+            <div style="font-size:11px;color:var(--muted);margin-top:6px">Note tools: /notes · /read &lt;file&gt; · /archive &lt;file&gt; · /note &lt;title&gt;: &lt;text&gt; — or just ask me to create a note. Attachments are sanitised before the model sees them.</div>
           </div>
         </div>
       </section>
@@ -1707,12 +1711,49 @@ async function loadChatHistory() {
   }).join('');
   box.scrollTop = box.scrollHeight;
 }
+let pendingAttach = null;
+function renderAttachChip() {
+  const chip = document.getElementById('attachChip');
+  if (!pendingAttach) { chip.style.display = 'none'; chip.innerHTML = ''; return; }
+  const a = pendingAttach;
+  const san = (a.lines_removed || a.zw_removed || a.comments_removed)
+    ? ` · sanitised (${a.lines_removed} lines, ${a.zw_removed} invisible chars removed)` : ' · clean';
+  chip.style.display = 'block';
+  chip.innerHTML = `<strong>${esc(a.name)}</strong> attached (${a.chars} chars${san}) `
+    + `<button class="btn-secondary btn-xs" onclick="saveAttach()">Save to inbox</button> `
+    + `<button class="btn-secondary btn-xs" onclick="dropAttach()">Remove</button>`;
+}
+async function onChatFileChosen(input) {
+  const f = input.files && input.files[0];
+  input.value = '';
+  if (!f) return;
+  const dataUrl = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+  const b64 = String(dataUrl).split(',')[1] || '';
+  const resp = await fetch('/api/chat/attach', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({filename: f.name, content_b64: b64})});
+  const r = await resp.json();
+  if (!resp.ok) { alert(r.error || 'Attach failed'); return; }
+  pendingAttach = r;
+  renderAttachChip();
+}
+async function saveAttach() {
+  if (!pendingAttach) return;
+  const resp = await fetch('/api/chat/attach/save', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({attach_id: pendingAttach.attach_id})});
+  const r = await resp.json();
+  alert(r.answer || (resp.ok ? 'Saved.' : 'Save failed'));
+  if (resp.ok) { pendingAttach = null; renderAttachChip(); }
+}
+async function dropAttach() {
+  if (!pendingAttach) return;
+  try { await fetch('/api/chat/attach/drop', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({attach_id: pendingAttach.attach_id})}); } catch (e) {}
+  pendingAttach = null;
+  renderAttachChip();
+}
 async function sendChat() {
   const inp = document.getElementById('chatInput'), btn = document.getElementById('btnChatSend');
-  const q = inp.value.trim(); if (!q) return;
+  const q = inp.value.trim(); if (!q && !pendingAttach) return;
   inp.value = ''; btn.disabled = true;
   const box = document.getElementById('chatBox');
-  box.innerHTML += `<div class="bubble user">${esc(q)}</div>`;
+  box.innerHTML += `<div class="bubble user">${esc(q || ('📎 ' + pendingAttach.name))}</div>`;
   const thinking = document.createElement('div');
   thinking.className = 'bubble bot'; thinking.textContent = 'Retrieving context & generating reply...';
   box.appendChild(thinking); box.scrollTop = box.scrollHeight;
@@ -1721,6 +1762,7 @@ async function sendChat() {
       method:'POST', headers:{'Content-Type':'application/json'},
       body:JSON.stringify({
         session_id: activeSessionId, question: q,
+        attach_id: pendingAttach ? pendingAttach.attach_id : '',
         subject_filter: document.getElementById('chatScope').value,
         mode: document.getElementById('chatMode').value,
         budget: parseInt(document.getElementById('chatBudget').value || '6000', 10),

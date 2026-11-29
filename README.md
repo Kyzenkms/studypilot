@@ -15,6 +15,7 @@ Built for the **Agentware Hackathon** (27–30 Nov 2026). Pure Python 3.11+ with
   - **Interactive Schedule & Mastery:** Day-by-day plan cards with **Mark Day Done & Reshuffle**, SM-2 spaced repetition weights, and **Quiz Performance Monitor**.
   - **Flashcards & Interactive Quiz:** Flip cards, graded MCQs with instant feedback, and 1-click **Anki CSV** & **iCalendar (`.ics`)** exports.
   - **Context-Managed Multi-Turn RAG Chat:** Persistent chat sessions stored in SQLite (`studypilot.db`), subject scope filter, **Hybrid vs. Strict** grounding mode, configurable context budget (`2.5k / 6k / 12k`), and visible BM25 source chunks per reply.
+  - **Chat Workspace Tools & Attachments:** Ask AI can create, list, read and archive notes (slash commands like `/note`, `/notes`, `/read`, `/archive`, or plain English — the model calls the same tools), and take file attachments that are **sanitised before the model ever sees them**. Every tool action is written to the audit trace as a `chat_tool` event.
 - **Unattended CLI & Watch Daemon (`--watch`):** Polls `inbox/` by SHA-256 signature, caches unchanged files, and adapts schedules continuously.
 - **Native MCP Server (`mcp_server.py`):** Exposes 6 sandboxed StudyPilot tools over JSON-RPC 2.0 stdio.
 

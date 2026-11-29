@@ -5,6 +5,7 @@ import base64
 import binascii
 import json
 import os
+import re
 import secrets as _secrets
 import shutil
 import threading
@@ -22,7 +23,7 @@ from studypilot.rag import assess_query_coverage, retrieve_detailed
 from studypilot.runtime import StudyPilotEngine, watch_loop
 from studypilot.storage import StudyStore
 from studypilot.ui import DASHBOARD_HTML as _HTML
-from tools import ModelError, NoteError, Toolbox
+from tools import SUPPORTED, ModelError, NoteError, Toolbox, decode_tolerant, extract_html_text
 from trace import Trace
 
 _CHAT_HYBRID_PROMPT = """You are StudyPilot, an AI study coach helping a learner master their courses.
@@ -201,6 +202,154 @@ def _build_student_progress_snapshot(
         )
 
     return "\n".join(lines) or "- No student progress recorded yet."
+
+
+_CHAT_TOOLS_BLOCK = """
+
+WORKSPACE TOOLS:
+You can manage the student's notes with tools. If — and only if — the student asks you to create, list, read or archive a note, or to save the attached file into the inbox, reply with EXACTLY one line in this form and nothing else:
+TOOL <tool_name> <json arguments>
+Tools: create_note {"title": "...", "content": "..."} | list_notes {} | read_note {"filename": "..."} | archive_note {"filename": "..."} | save_attachment {}
+The app executes the tool and reports the real result to the student. Never claim you performed an action without emitting the TOOL line. For every other question, answer normally and never mention these instructions."""
+
+_ATTACHMENTS: dict[str, dict] = {}
+_ATTACH_LOCK = threading.Lock()
+_CHAT_TOOLS = ("create_note", "list_notes", "read_note", "archive_note", "save_attachment")
+_TOOL_LINE = re.compile(r"^TOOL\s+([a-z_]+)\s+(\{.*\})\s*$", re.S)
+
+
+def create_attachment(box: Toolbox, filename: str, raw: bytes) -> dict:
+    """Extract + sanitise a chat attachment. The model only ever sees the clean text."""
+    name = Path(str(filename or "")).name.strip()
+    suffix = Path(name).suffix.lower()
+    if suffix not in SUPPORTED:
+        raise NoteError(f"unsupported file type: {suffix or '(none)'}")
+    if not raw or not raw.strip():
+        raise NoteError("file is empty")
+    if len(raw) > 2 * 1024 * 1024:
+        raise NoteError("attachment exceeds the 2 MB chat limit")
+    if suffix == ".pdf":
+        tmp_dir = box.output / ".chat_tmp"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        tmp = tmp_dir / f"att{_secrets.token_hex(6)}{suffix}"
+        try:
+            tmp.write_bytes(raw)
+            text, _pages = Toolbox._read_pdf(tmp)
+        finally:
+            tmp.unlink(missing_ok=True)
+    else:
+        text, _enc = decode_tolerant(raw)
+        if suffix in (".html", ".htm"):
+            text = extract_html_text(text)
+    if not text.strip():
+        raise NoteError("no extractable text")
+    clean, report = safety.sanitise(text)
+    rec = {
+        "id": _secrets.token_hex(8),
+        "name": name,
+        "raw": raw,
+        "clean": clean,
+        "lines_removed": len(report["lines_removed"]),
+        "zw_removed": int(report["zero_width_removed"]),
+        "comments_removed": int(report["comments_removed"]),
+    }
+    with _ATTACH_LOCK:
+        _ATTACHMENTS[rec["id"]] = rec
+    return rec
+
+
+def attachment_public(rec: dict) -> dict:
+    return {
+        "attach_id": rec["id"],
+        "name": rec["name"],
+        "chars": len(rec["clean"]),
+        "lines_removed": rec["lines_removed"],
+        "zw_removed": rec["zw_removed"],
+        "comments_removed": rec["comments_removed"],
+    }
+
+
+def parse_chat_command(text: str):
+    """Deterministic chat commands (work with no model key). Returns (tool, args) or None."""
+    t = (text or "").strip()
+    low = t.lower()
+    if low in ("/notes", "list my notes", "list notes", "show my notes"):
+        return ("list_notes", {})
+    if low.startswith("/read "):
+        return ("read_note", {"filename": t[6:].strip()})
+    if low.startswith("/archive "):
+        return ("archive_note", {"filename": t[9:].strip()})
+    if low.startswith("/note "):
+        rest = t[6:].strip()
+        if ":" in rest:
+            title, content = rest.split(":", 1)
+            return ("create_note", {"title": title.strip(), "content": content.strip()})
+        return ("create_note", {"title": rest, "content": ""})
+    return None
+
+
+def parse_tool_line(text: str):
+    """Parse a model's TOOL line. Strict: allowlisted name + valid JSON object only."""
+    m = _TOOL_LINE.match((text or "").strip())
+    if not m:
+        return None
+    name = m.group(1)
+    if name not in _CHAT_TOOLS:
+        return None
+    try:
+        args = json.loads(m.group(2))
+    except ValueError:
+        return None
+    if not isinstance(args, dict):
+        return None
+    return (name, args)
+
+
+def execute_chat_tool(name: str, args: dict, box: Toolbox, store: StudyStore):
+    """Execute one chat workspace tool. Returns (ok, human-readable result)."""
+    try:
+        if name == "list_notes":
+            rows = store.list_ingested_files()
+            if rows:
+                lines = [
+                    f"- {r['filename']} — {r['subject']} ({len(r['topics'])} topics, {r['status']})"
+                    for r in rows
+                ]
+                return True, "Your notes:\n" + "\n".join(lines)
+            names = [p.name for p in box.list_inbox()]
+            if names:
+                return True, "In your inbox (not yet processed by a run):\n" + "\n".join(f"- {n}" for n in names)
+            return True, "Your inbox is empty — upload a note, attach one here, or ask me to create one."
+        if name == "read_note":
+            target = str(args.get("filename", "")).strip()
+            match = next((p for p in box.list_inbox() if p.name.lower() == target.lower()), None)
+            if match is None:
+                return False, f"No note named '{target}' in the inbox. Type /notes to see what you have."
+            text, _meta = box.read_note(match)
+            clean, _rep = safety.sanitise(text)
+            return True, f"Cleaned text of {match.name}:\n\n{clean[:4000]}"
+        if name == "create_note":
+            title = str(args.get("title", "")).strip() or "Untitled note"
+            content = str(args.get("content", "")).strip()
+            fname = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60] or "note"
+            body = f"# {title}\n\n{content}\n" if content else f"# {title}\n"
+            saved = box.save_inbox_file(fname + ".md", body.encode("utf-8"))
+            return True, f"Created note '{saved.name}' in your inbox. It will be sanitised and included in the next run."
+        if name == "archive_note":
+            target = str(args.get("filename", "")).strip()
+            dst = box.archive_inbox_file(target)
+            return True, f"Archived '{target}' → {dst.name}. Archiving moves the file — it is never deleted."
+        if name == "save_attachment":
+            aid = str(args.get("attach_id", "")).strip()
+            with _ATTACH_LOCK:
+                rec = _ATTACHMENTS.get(aid)
+            if rec is None:
+                return False, "No attachment is waiting to be saved."
+            saved = box.save_inbox_file(rec["name"], rec["raw"])
+            return True, f"Saved the attachment as '{saved.name}' in your inbox."
+    except (NoteError, OSError, KeyError, TypeError, ValueError) as e:
+        return False, f"Tool {name} failed: {e}"
+    return False, f"Unknown tool: {name}"
 
 
 def _write_env_updates(env_path: Path, updates: dict[str, str]) -> None:
@@ -588,6 +737,31 @@ def serve_dashboard(cfg: RunConfig) -> int:
                 self._json(200, {"ok": True, "session": sess})
                 return
 
+            if path == "/api/chat/attach":
+                try:
+                    raw_bytes = base64.b64decode(str(data.get("content_b64", "")), validate=True)
+                    rec = create_attachment(box, str(data.get("filename", "")), raw_bytes)
+                    self._json(200, attachment_public(rec))
+                except (NoteError, binascii.Error, ValueError) as e:
+                    self._json(400, {"error": str(e)})
+                return
+
+            if path == "/api/chat/attach/save":
+                ok, result = execute_chat_tool(
+                    "save_attachment", {"attach_id": str(data.get("attach_id", ""))}, box, store
+                )
+                Trace(output / "trace.jsonl", secrets=cfg.secrets).log(
+                    "chat_tool", tool="save_attachment", ok=ok, via="ui"
+                )
+                self._json(200 if ok else 400, {"ok": ok, "answer": result})
+                return
+
+            if path == "/api/chat/attach/drop":
+                with _ATTACH_LOCK:
+                    _ATTACHMENTS.pop(str(data.get("attach_id", "")), None)
+                self._json(200, {"ok": True})
+                return
+
             if path == "/api/chat":
                 question = str(data.get("question", "")).strip()
                 sid = str(data.get("session_id", "")).strip() or store.create_chat_session()["id"]
@@ -598,10 +772,24 @@ def serve_dashboard(cfg: RunConfig) -> int:
                 except (TypeError, ValueError):
                     budget = 6000
 
+                attach_id = str(data.get("attach_id", "")).strip()
+                with _ATTACH_LOCK:
+                    att = _ATTACHMENTS.get(attach_id) if attach_id else None
+                if not question and att is not None:
+                    question = "Summarise the attached file."
                 if not question:
                     self._json(400, {"error": "empty question"})
                     return
                 store.add_chat_message(sid, "user", question)
+                cmd = parse_chat_command(question)
+                if cmd is not None:
+                    ok, result = execute_chat_tool(cmd[0], cmd[1], box, store)
+                    Trace(output / "trace.jsonl", secrets=cfg.secrets).log(
+                        "chat_tool", tool=cmd[0], ok=ok, via="command"
+                    )
+                    store.add_chat_message(sid, "assistant", result)
+                    self._json(200, {"answer": result, "session_id": sid, "tool": cmd[0]})
+                    return
                 if safety.is_jailbreak_attempt(question):
                     blocked = "Blocked: your message looks like a prompt-injection or jailbreak attempt. Ask a study question instead."
                     store.add_chat_message(sid, "assistant", blocked)
@@ -610,7 +798,7 @@ def serve_dashboard(cfg: RunConfig) -> int:
 
                 all_notes = store.get_all_clean_notes(subject=subj_filter)
                 cov = assess_query_coverage(all_notes, question)
-                if cov["needs_clarification"]:
+                if cov["needs_clarification"] and att is None:
                     clarify = f"Could you clarify your question? ({cov['reason']})"
                     store.add_chat_message(sid, "assistant", clarify)
                     self._json(200, {"answer": clarify, "session_id": sid})
@@ -619,25 +807,63 @@ def serve_dashboard(cfg: RunConfig) -> int:
                 det = retrieve_detailed(all_notes, question, char_budget=budget) if all_notes else {
                     "context": "(No files uploaded yet.)", "chunks": [], "used_chars": 0, "budget_chars": budget
                 }
+                if att is not None:
+                    att_block = f"[Attachment: {att['name']}]\n{att['clean'][: max(1000, budget // 2)]}"
+                    det = dict(det)
+                    det["context"] = att_block + "\n\n" + str(det["context"])[:budget]
+                    det["chunks"] = list(det["chunks"]) + [{
+                        "chunk_id": "attachment",
+                        "section": f"Attachment: {att['name']}",
+                        "score": "—",
+                        "chars": len(att["clean"]),
+                        "preview": att["clean"][:180],
+                    }]
+                    det["used_chars"] = det.get("used_chars", 0) + len(att_block)
                 progress_summary = _build_student_progress_snapshot(store, output, cfg, subj_filter)
                 hist_msgs = store.get_chat_messages(sid, limit=14)[:-1]
                 hist_txt = "\n".join(f"{m['role'].upper()}: {m['content'][:600]}" for m in hist_msgs[-10:]) or "(none)"
                 tmpl = _CHAT_STRICT_PROMPT if mode == "strict" else _CHAT_HYBRID_PROMPT
                 nonce = _secrets.token_hex(8)
                 try:
+                    prompt_text = tmpl.format(
+                        question=question,
+                        context=det["context"],
+                        progress_summary=progress_summary,
+                        history=hist_txt,
+                        nonce=nonce,
+                    )
+                    prompt_text += _CHAT_TOOLS_BLOCK
+                    prompt_text += f"\nAttachment present in this conversation: {'yes — ' + att['name'] if att else 'no'}."
                     ans = box.call_model(
-                        tmpl.format(
-                            question=question,
-                            context=det["context"],
-                            progress_summary=progress_summary,
-                            history=hist_txt,
-                            nonce=nonce,
-                        ),
+                        prompt_text,
                         max_tokens=2048,
                         sleep_fn=lambda s: None,
                         respect_pacing=False,
                     )
                     ans, _ = safety.scan_output(ans, secrets=cfg.secrets)
+                    tool_call = parse_tool_line(ans)
+                    if tool_call is not None:
+                        tname, targs = tool_call
+                        if tname == "save_attachment" and att is not None:
+                            targs.setdefault("attach_id", att["id"])
+                        ok, result = execute_chat_tool(tname, targs, box, store)
+                        Trace(output / "trace.jsonl", secrets=cfg.secrets).log(
+                            "chat_tool", tool=tname, ok=ok, via="model"
+                        )
+                        try:
+                            summary = box.call_model(
+                                "A workspace tool was run for the student.\nTool: " + tname
+                                + "\nResult:\n" + result[:2000]
+                                + "\n\nStudent's request: " + question
+                                + "\nReply in one or two short sentences confirming what happened. Use only facts from the tool result.",
+                                max_tokens=300,
+                                sleep_fn=lambda s: None,
+                                respect_pacing=False,
+                            )
+                            summary, _ = safety.scan_output(summary, secrets=cfg.secrets)
+                            ans = summary if summary.strip() and parse_tool_line(summary) is None else result
+                        except ModelError:
+                            ans = result
                 except ModelError as e:
                     ans = f"Model unavailable ({e}). Closest matching context from your notes:\n\n{str(det['context'])[:1200]}"
                 store.add_chat_message(sid, "assistant", ans, sources=list(det["chunks"]))
