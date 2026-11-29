@@ -308,13 +308,30 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .meter { height: 6px; background: rgba(0,0,0,0.35); border-radius: 99px; overflow: hidden; border: 1px solid var(--border); min-width: 64px; }
   .meter-fill { height: 100%; border-radius: 99px; background: var(--grad-accent); }
 
-  .md-rich { font-size: 13.5px; line-height: 1.6; color: var(--text); }
-  .md-rich h3, .md-rich h4 { margin: 10px 0 5px; font-size: 14px; font-weight: 700; color: var(--teal); }
+  .md-rich { font-size: 13.5px; line-height: 1.62; color: var(--text); }
+  .md-rich h3, .md-rich h4 { margin: 11px 0 5px; font-size: 14px; font-weight: 700; color: var(--teal); }
   .md-rich p { margin: 0 0 8px; }
   .md-rich p:last-child { margin-bottom: 0; }
-  .md-rich ul { margin: 4px 0 8px; padding-left: 18px; }
+  .md-rich ul, .md-rich ol { margin: 4px 0 9px; padding-left: 20px; }
   .md-rich li { margin-bottom: 4px; }
-  .md-rich code { font-family: var(--mono); font-size: 12px; background: rgba(255,255,255,0.07); padding: 1px 5px; border-radius: 5px; }
+  .md-rich code { font-family: var(--mono); font-size: 12px; background: rgba(255,255,255,0.075); padding: 1px 5px; border-radius: 5px; }
+  .md-code { background: rgba(0,0,0,0.38); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-family: var(--mono); font-size: 12px; overflow-x: auto; margin: 6px 0 10px; }
+  .md-quote { margin: 6px 0 10px; padding: 6px 12px; border-left: 3px solid var(--teal); background: rgba(63,217,184,0.06); color: #cbd5e1; border-radius: 0 8px 8px 0; }
+  .md-hr { border: none; border-top: 1px solid var(--border); margin: 10px 0; }
+  .md-table { width: 100%; border-collapse: collapse; margin: 8px 0 10px; font-size: 12.5px; }
+  .md-table th, .md-table td { border: 1px solid var(--border); padding: 6px 9px; text-align: left; }
+  .md-table th { background: rgba(255,255,255,0.04); position: static; }
+  .math-inline { font-family: "Cambria Math", "STIX Two Math", Georgia, serif; background: rgba(94, 168, 255, 0.08); border: 1px solid rgba(94, 168, 255, 0.2); padding: 1px 5px; border-radius: 5px; color: #dbeafe; font-size: 13.5px; display: inline-flex; align-items: center; gap: 2px; line-height: 1.25; }
+  .math-block { font-family: "Cambria Math", "STIX Two Math", Georgia, serif; background: rgba(94, 168, 255, 0.08); border: 1px solid rgba(94, 168, 255, 0.22); padding: 9px 14px; border-radius: 9px; color: #e2efff; font-size: 15px; margin: 8px 0; display: flex; justify-content: center; align-items: center; overflow-x: auto; }
+  .m-frac { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; margin: 0 3px; font-size: 0.88em; line-height: 1.1; }
+  .m-num { padding: 0 3px 2px; border-bottom: 1px solid rgba(219, 234, 254, 0.7); }
+  .m-den { padding: 2px 3px 0; }
+  .topic-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 7px; border-radius: 7px; transition: background-color 120ms ease; }
+  .topic-row:hover { background: rgba(255,255,255,0.035); }
+  .topic-row.checked span.topic-txt { text-decoration: line-through; color: var(--muted); }
+  .topic-chk { display: flex; align-items: center; gap: 7px; cursor: pointer; min-width: 0; flex: 1; margin: 0; color: inherit; font-size: 12.8px; }
+  .topic-chk input { width: auto; margin: 0; accent-color: var(--teal); cursor: pointer; }
+  .recall-card { background: linear-gradient(145deg, rgba(94, 168, 255, 0.08) 0%, rgba(63, 217, 184, 0.06) 100%); border: 1px solid rgba(94, 168, 255, 0.25); border-radius: 10px; padding: 12px 13px; margin-bottom: 11px; }
 
   label { display: block; font-size: 12.5px; color: var(--muted); margin-bottom: 10px; }
   input[type="text"], input[type="password"], input[type="number"], input[type="date"], input:not([type]), select, textarea {
@@ -653,6 +670,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
                 </select>
               </label>
             </div>
+            <div id="chatProgressBar" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;font-size:12px;color:var(--muted)"></div>
             <div id="chatFlagsBar" style="display:none;margin-bottom:10px;padding:8px 10px;border-radius:9px;background:var(--amber-dim);border:1px solid rgba(246,189,96,0.3);font-size:12px"></div>
             <div class="chat-log" id="chatBox"></div>
             <div style="display:flex;gap:8px">
@@ -745,7 +763,11 @@ let lastFiles = [];
 let lastExamDates = {};
 let lastPlanDays = [];
 let lastDoneDays = new Set();
+let lastDoneTopics = new Set();
+let lastQuizSummary = {};
+let lastFocusSummary = {};
 let lastMastery = [];
+let activeRecallKey = '';
 let studyFlags = [];
 let activeSubjFilter = 'ALL';
 let packViewMode = 'quiz';
@@ -800,21 +822,101 @@ function rhythmLabel(intervalDays, lastScore) {
   return ['Locked In', 'ok'];
 }
 
+const TEX_MAP = {
+  sigma:'σ', Sigma:'Σ', mu:'μ', alpha:'α', beta:'β', gamma:'γ', Gamma:'Γ', delta:'δ', Delta:'Δ',
+  epsilon:'ε', varepsilon:'ε', theta:'θ', Theta:'Θ', lambda:'λ', Lambda:'Λ', pi:'π', Pi:'Π',
+  rho:'ρ', phi:'φ', Phi:'Φ', omega:'ω', Omega:'Ω', tau:'τ', eta:'η', chi:'χ', psi:'ψ',
+  times:'×', cdot:'·', div:'÷', pm:'±', mp:'∓', leq:'≤', le:'≤', geq:'≥', ge:'≥', neq:'≠', ne:'≠',
+  approx:'≈', equiv:'≡', propto:'∝', infty:'∞', to:'→', rightarrow:'→', Rightarrow:'⇒', leftarrow:'←',
+  sum:'∑', prod:'∏', int:'∫', partial:'∂', nabla:'∇', forall:'∀', exists:'∃',
+  'in':'∈', notin:'∉', subset:'⊂', subseteq:'⊆', cup:'∪', cap:'∩', ldots:'…', cdots:'⋯'
+};
+
+function formatLatexMath(escapedExpr) {
+  let s = String(escapedExpr || '').trim();
+  const sym = (cmd) => TEX_MAP[cmd] || cmd;
+  s = s.replace(/\\(?:text|mathrm|operatorname|mathbf)\{([^{}]+)\}/g, '$1');
+  s = s.replace(/\\bar\{([^{}]+)\}/g, '$1\u0304').replace(/\\hat\{([^{}]+)\}/g, '$1\u0302');
+  for (let pass = 0; pass < 3; pass++) {
+    s = s.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '<span class="m-frac"><span class="m-num">$1</span><span class="m-den">$2</span></span>');
+    s = s.replace(/\\sqrt\{([^{}]+)\}/g, '√($1)');
+  }
+  s = s.replace(/\\([A-Za-z]+)/g, (_, w) => sym(w));
+  s = s.replace(/\^\{([^{}]+)\}/g, '<sup>$1</sup>').replace(/\^([A-Za-z0-9+\-*'])/g, '<sup>$1</sup>');
+  s = s.replace(/_\{([^{}]+)\}/g, '<sub>$1</sub>').replace(/_([A-Za-z0-9])/g, '<sub>$1</sub>');
+  s = s.replace(/[{}]/g, '');
+  return s;
+}
+
 function renderSafeMd(raw) {
-  const safe = esc(raw || '');
-  const lines = safe.split(/\r?\n/);
-  let out = '', inList = false;
-  const closeList = () => { if (inList) { out += '</ul>'; inList = false; } };
-  const fmt = t => t.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/`([^`]+)`/g, '<code>$1</code>');
-  for (const line of lines) {
-    const t = line.trim();
+  let text = esc(raw || '');
+  const stash = [];
+  const hold = (html) => { const idx = stash.length; stash.push(html); return `\u0000HOLD${idx}\u0000`; };
+
+  // Fenced code blocks first
+  text = text.replace(/```[a-zA-Z0-9_-]*\r?\n([\s\S]*?)```/g, (_, code) => hold(`<pre class="md-code"><code>${code.trimEnd()}</code></pre>`));
+  // Display math $$...$$ and \[...\]
+  text = text.replace(/\$\$([\s\S]+?)\$\$/g, (_, m) => hold(`<div class="math-block">${formatLatexMath(m)}</div>`));
+  text = text.replace(/\\\[([\s\S]+?)\\\]/g, (_, m) => hold(`<div class="math-block">${formatLatexMath(m)}</div>`));
+
+  const inlineFmt = (line) => {
+    let l = line;
+    l = l.replace(/`([^`]+)`/g, (_, c) => hold(`<code>${c}</code>`));
+    l = l.replace(/\\\((.+?)\\\)/g, (_, m) => hold(`<span class="math-inline">${formatLatexMath(m)}</span>`));
+    l = l.replace(/\$([^\s$][^$\n]*?[^\s$]|[^\s$\\])\$/g, (_, m) => hold(`<span class="math-inline">${formatLatexMath(m)}</span>`));
+    l = l.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+    l = l.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+    l = l.replace(/\u0000HOLD(\d+)\u0000/g, (_, i) => stash[Number(i)]);
+    return l;
+  };
+
+  const lines = text.split(/\r?\n/);
+  let out = '', listTag = '';
+  const closeList = () => { if (listTag) { out += `</${listTag}>`; listTag = ''; } };
+
+  for (let i = 0; i < lines.length; i++) {
+    const rawLine = lines[i];
+    const t = rawLine.trim();
     if (!t) { closeList(); continue; }
-    if (t.startsWith('### ')) { closeList(); out += `<h4>${fmt(t.slice(4))}</h4>`; }
-    else if (t.startsWith('## ') || t.startsWith('# ')) { closeList(); out += `<h3>${fmt(t.replace(/^#+\s*/, ''))}</h3>`; }
-    else if (/^[-*•]\s+/.test(t)) {
-      if (!inList) { out += '<ul>'; inList = true; }
-      out += `<li>${fmt(t.replace(/^[-*•]\s+/, ''))}</li>`;
-    } else { closeList(); out += `<p>${fmt(t)}</p>`; }
+    if (/^\u0000HOLD\d+\u0000$/.test(t)) {
+      closeList();
+      out += t.replace(/\u0000HOLD(\d+)\u0000/g, (_, k) => stash[Number(k)]);
+      continue;
+    }
+    if (/^(-{3,}|\*{3,})$/.test(t)) { closeList(); out += '<hr class="md-hr">'; continue; }
+    if (t.startsWith('#### ')) { closeList(); out += `<h4>${inlineFmt(t.slice(5))}</h4>`; continue; }
+    if (t.startsWith('### ')) { closeList(); out += `<h4>${inlineFmt(t.slice(4))}</h4>`; continue; }
+    if (/^#{1,2}\s+/.test(t)) { closeList(); out += `<h3>${inlineFmt(t.replace(/^#+\s*/, ''))}</h3>`; continue; }
+    if (t.startsWith('&gt; ')) { closeList(); out += `<blockquote class="md-quote">${inlineFmt(t.slice(5))}</blockquote>`; continue; }
+
+    // Markdown table
+    if (t.includes('|') && i + 1 < lines.length && /^\|?[\s:-]+\|[\s|:-]+\|?$/.test(lines[i + 1].trim())) {
+      closeList();
+      const splitCells = r => r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+      const headers = splitCells(t);
+      i += 1; // skip divider line
+      let th = '<table class="md-table"><thead><tr>' + headers.map(h => `<th>${inlineFmt(h)}</th>`).join('') + '</tr></thead><tbody>';
+      while (i + 1 < lines.length && lines[i + 1].trim().includes('|')) {
+        i += 1;
+        const row = splitCells(lines[i]);
+        th += '<tr>' + row.map(c => `<td>${inlineFmt(c)}</td>`).join('') + '</tr>';
+      }
+      out += th + '</tbody></table>';
+      continue;
+    }
+
+    const olMatch = t.match(/^\d+\.\s+(.*)$/);
+    const ulMatch = t.match(/^[-*•]\s+(.*)$/);
+    if (olMatch) {
+      if (listTag !== 'ol') { closeList(); out += '<ol>'; listTag = 'ol'; }
+      out += `<li>${inlineFmt(olMatch[1])}</li>`;
+    } else if (ulMatch) {
+      if (listTag !== 'ul') { closeList(); out += '<ul>'; listTag = 'ul'; }
+      out += `<li>${inlineFmt(ulMatch[1])}</li>`;
+    } else {
+      closeList();
+      out += `<p>${inlineFmt(t)}</p>`;
+    }
   }
   closeList();
   return out || '<p></p>';
@@ -972,6 +1074,33 @@ function onDailyCapChange(mins) {
   renderSelectedDayAgenda();
 }
 
+async function toggleTopicDone(dayDate, fullItem, subj, topic) {
+  const r = await (await fetch('/api/plan/toggle-topic', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({date: dayDate, item: fullItem, subject: subj, topic}),
+  })).json();
+  lastDoneTopics = new Set(r.done_topics || []);
+  if (r.mastery) lastMastery = r.mastery;
+  renderSelectedDayAgenda();
+  renderMasteryTable();
+  toast(r.checked ? `Completed: ${topic.slice(0,36)}` : 'Topic unmarked');
+}
+
+function focusTopicTimer(subj, topic) {
+  const sel = document.getElementById('timerSubject');
+  if (sel && [...sel.options].some(o => o.value === subj)) sel.value = subj;
+  if (!timerHandle) toggleTimer();
+  toast(`Focusing ${timerPresetMins}m on ${subj}: ${topic.slice(0,32)}`);
+}
+
+function askAboutTopic(subj, topic) {
+  const tabBtn = document.querySelectorAll('.nav-btn')[3];
+  showTab('chat', 'Ask AI (Context RAG)', tabBtn);
+  if (subj) document.getElementById('chatScope').value = subj;
+  document.getElementById('chatInput').value = `Explain "${topic}" in ${subj} clearly with key formulas or examples.`;
+  sendChat();
+}
+
 function renderSelectedDayAgenda() {
   const container = document.getElementById('planCards');
   if (!lastPlanDays.length) {
@@ -982,7 +1111,6 @@ function renderSelectedDayAgenda() {
   if (!dayObj) { dayObj = lastPlanDays[0]; selectedPlanDate = dayObj.date; }
   const isDone = lastDoneDays.has(dayObj.date);
 
-  // Group items cleanly by subject so it never scrolls like a 30-line wall
   const grouped = {};
   (dayObj.items || []).forEach(it => {
     const m = String(it).match(/^([^:]+):\s*(.*)$/);
@@ -990,21 +1118,26 @@ function renderSelectedDayAgenda() {
     const subj = mBr ? mBr[1] : (m && m[1].length <= 16 ? m[1].trim() : 'Study');
     const topic = mBr ? mBr[2] : (m && m[1].length <= 16 ? m[2].trim() : it);
     if (!grouped[subj]) grouped[subj] = [];
-    grouped[subj].push(topic);
+    grouped[subj].push({ full: it, topic });
   });
 
   const subEntries = Object.entries(grouped);
   const totalItems = Math.max(1, (dayObj.items || []).length);
+  const doneCount = isDone ? (dayObj.items || []).length : (dayObj.items || []).filter(it => lastDoneTopics.has(`${dayObj.date}::${it}`)).length;
+  const pct = Math.round((doneCount / totalItems) * 100);
   const minsPerItem = Math.max(5, Math.round(dailyStudyMins / totalItems));
 
-  let h = `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-bottom:10px;margin-bottom:8px;border-bottom:1px solid var(--border)">`;
-  h += `<div><strong class="num" style="font-size:15px">${esc(dayObj.date)}</strong> <span class="tag run" style="margin-left:4px">${esc(dayObj.kind)}</span><div style="font-size:11.5px;color:var(--muted);margin-top:2px" class="num">${subEntries.length} subject(s) · ~${dailyStudyMins} min planned</div></div>`;
-  h += isDone ? '<span class="tag ok">Completed</span>' : `<button class="btn-primary btn-xs" onclick="markDone('${esc(dayObj.date)}')">Mark Done &amp; Reshuffle</button>`;
-  h += `</div>`;
+  let h = `<div style="padding-bottom:10px;margin-bottom:8px;border-bottom:1px solid var(--border)">`;
+  h += `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><div><strong class="num" style="font-size:15px">${esc(dayObj.date)}</strong> <span class="tag run" style="margin-left:4px">${esc(dayObj.kind)}</span></div>${isDone ? '<span class="tag ok">Day Completed</span>' : `<button class="btn-primary btn-xs" onclick="markDone('${esc(dayObj.date)}')">Complete Day &amp; Reshuffle</button>`}</div>`;
+  h += `<div style="display:flex;align-items:center;gap:10px;margin-top:7px"><div class="meter" style="flex:1"><div class="meter-fill" style="width:${pct}%"></div></div><span class="num" style="font-size:11.5px;color:var(--muted)">${doneCount}/${(dayObj.items||[]).length} done · ~${dailyStudyMins}m</span></div></div>`;
 
-  subEntries.forEach(([subj, topics], idx) => {
-    const estMins = Math.max(10, topics.length * minsPerItem);
-    h += `<details class="subj-group"${idx < 2 ? ' open' : ''}><summary><span style="display:inline-flex;align-items:center;gap:8px"><span class="subj-chip" style="--sc:${subjColor(subj)}">${esc(subj)}</span><span style="color:var(--muted);font-size:12px">${topics.length} topic${topics.length>1?'s':''}</span></span><span class="tag num">~${estMins}m</span></summary><div class="topic-mini-list">${topics.map(t => `<div>${esc(t)}</div>`).join('')}</div></details>`;
+  subEntries.forEach(([subj, items], idx) => {
+    const subDone = items.filter(x => isDone || lastDoneTopics.has(`${dayObj.date}::${x.full}`)).length;
+    const estMins = Math.max(10, items.length * minsPerItem);
+    h += `<details class="subj-group"${idx === 0 ? ' open' : ''}><summary><span style="display:inline-flex;align-items:center;gap:8px"><span class="subj-chip" style="--sc:${subjColor(subj)}">${esc(subj)}</span><span class="num" style="color:var(--muted);font-size:12px">${subDone}/${items.length} done</span></span><span class="tag num">~${estMins}m</span></summary><div class="topic-mini-list" style="margin-left:4px;padding-left:8px">${items.map(x => {
+      const checked = isDone || lastDoneTopics.has(`${dayObj.date}::${x.full}`);
+      return `<div class="topic-row ${checked?'checked':''}"><label class="topic-chk"><input type="checkbox" ${checked?'checked':''} data-d="${esc(dayObj.date)}" data-f="${esc(x.full)}" data-s="${esc(subj)}" data-t="${esc(x.topic)}" onchange="toggleTopicDone(this.dataset.d,this.dataset.f,this.dataset.s,this.dataset.t)"><span class="topic-txt">${esc(x.topic)}</span></label><div class="actions-row"><button type="button" class="btn-ghost btn-xs" title="Start Focus Timer on this" data-s="${esc(subj)}" data-t="${esc(x.topic)}" onclick="focusTopicTimer(this.dataset.s,this.dataset.t)">&#9654; ${minsPerItem}m</button><button type="button" class="btn-secondary btn-xs" title="Ask AI about this topic" data-s="${esc(subj)}" data-t="${esc(x.topic)}" onclick="askAboutTopic(this.dataset.s,this.dataset.t)">?</button></div></div>`;
+    }).join('')}</div></details>`;
   });
   container.innerHTML = h;
 }
@@ -1225,14 +1358,29 @@ function toggleRawPlan() {
   pre.style.display = pre.style.display === 'none' ? 'block' : 'none';
 }
 
+async function revealRecallHint(subj, topic) {
+  const box = document.getElementById('recallHintBox');
+  if (!box) return;
+  box.style.display = 'block';
+  box.textContent = 'Searching notes...';
+  const r = await (await fetch(`/api/rag/preview?subject=${encodeURIComponent(subj)}&topic=${encodeURIComponent(topic)}`)).json();
+  box.innerHTML = `<div class="md-rich" style="font-size:12px">${renderSafeMd(r.snippet || 'No excerpt found in notes.')}</div>`;
+}
+
+function selectRecallTopic(topicKey) {
+  activeRecallKey = topicKey;
+  renderMasteryTable();
+}
+
 async function rateMastery(subj, topic, quality) {
   const r = await (await fetch('/api/mastery/review', {
     method:'POST', headers:{'Content-Type':'application/json'},
     body:JSON.stringify({subject: subj, topic, quality}),
   })).json();
   lastMastery = r.mastery || lastMastery;
+  activeRecallKey = ''; // Advance cleanly to next due item
   renderMasteryTable();
-  toast(`${subj}: next review scheduled (${r.item.interval_days}d)`);
+  toast(`${subj}: scheduled +${r.item.interval_days}d (${rhythmLabel(r.item.interval_days, r.item.last_score)[0]})`);
 }
 
 function renderMasteryTable() {
@@ -1240,14 +1388,26 @@ function renderMasteryTable() {
   const filt = document.getElementById('rhythmFilter') ? document.getElementById('rhythmFilter').value : 'ALL';
   const rows = filt === 'ALL' ? lastMastery : lastMastery.filter(r => r.subject === filt);
   if (!rows.length) { el.innerHTML = '<p style="color:var(--muted);font-size:13px;margin:0">No topics matching filter.</p>'; return; }
-  let h = '<table><thead><tr><th>Topic</th><th>Cadence</th><th>When</th><th>Quick Rate</th></tr></thead><tbody>';
-  for (const r of rows.slice(0, 30)) {
+
+  const activeItem = rows.find(r => r.topic_key === activeRecallKey) || rows[0];
+  const [stLabel, stCls] = rhythmLabel(activeItem.interval_days, activeItem.last_score);
+  const examDt = lastExamDates[(activeItem.subject || '').toUpperCase()];
+  const examDl = daysUntil(examDt);
+  const whyText = examDl !== null ? `Exam in ${examDl}d` : 'Active queue';
+
+  let h = `<div class="recall-card"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;flex-wrap:wrap"><div style="display:flex;align-items:center;gap:6px"><span class="subj-chip" style="--sc:${subjColor(activeItem.subject)}">${esc(activeItem.subject)}</span><span class="tag ${stCls}">${esc(stLabel)}</span></div><span style="font-size:11.5px;color:var(--muted)" class="num">${esc(friendlyDue(activeItem.due_date))} · ${esc(whyText)}</span></div>`;
+  h += `<div style="font-weight:600;font-size:13.5px;margin-bottom:8px">${esc(activeItem.topic || activeItem.topic_key)}</div>`;
+  h += `<div id="recallHintBox" style="display:none;margin-bottom:8px;padding:8px 10px;border-radius:7px;background:rgba(0,0,0,0.28);border:1px solid var(--border);max-height:110px;overflow-y:auto"></div>`;
+  h += `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap"><button type="button" class="btn-secondary btn-xs" data-s="${esc(activeItem.subject)}" data-t="${esc(activeItem.topic)}" onclick="revealRecallHint(this.dataset.s,this.dataset.t)">Show Note Hint</button><div class="actions-row"><button type="button" class="btn-danger btn-xs" data-s="${esc(activeItem.subject)}" data-t="${esc(activeItem.topic)}" onclick="rateMastery(this.dataset.s,this.dataset.t,1)">Forgot</button><button type="button" class="btn-amber btn-xs" data-s="${esc(activeItem.subject)}" data-t="${esc(activeItem.topic)}" onclick="rateMastery(this.dataset.s,this.dataset.t,3)">Hard</button><button type="button" class="btn-secondary btn-xs" data-s="${esc(activeItem.subject)}" data-t="${esc(activeItem.topic)}" onclick="rateMastery(this.dataset.s,this.dataset.t,4)">Good</button><button type="button" class="btn-primary btn-xs" data-s="${esc(activeItem.subject)}" data-t="${esc(activeItem.topic)}" onclick="rateMastery(this.dataset.s,this.dataset.t,5)">Easy</button></div></div></div>`;
+
+  h += '<table><thead><tr><th>Queue Topic</th><th>Stage</th><th>When</th></tr></thead><tbody>';
+  for (const r of rows.slice(0, 25)) {
     const [rLabel, rCls] = rhythmLabel(r.interval_days, r.last_score);
-    h += `<tr>
-      <td><div style="max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500" title="${esc(r.topic_key)}">${esc(r.topic || r.topic_key)}</div><div style="font-size:11px;color:var(--muted)">${esc(r.subject)}</div></td>
+    const isCur = r.topic_key === activeItem.topic_key;
+    h += `<tr style="cursor:pointer;${isCur?'background:rgba(63,217,184,0.08)':''}" data-k="${esc(r.topic_key)}" onclick="selectRecallTopic(this.dataset.k)">
+      <td><div style="max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:${isCur?'700':'500'}" title="Click to practice">${esc(r.topic || r.topic_key)}</div></td>
       <td><span class="tag ${rCls}">${esc(rLabel)}</span></td>
       <td style="white-space:nowrap;font-size:12px;color:var(--muted)">${esc(friendlyDue(r.due_date))}</td>
-      <td><div class="actions-row"><button class="btn-ghost btn-xs" title="Need to repeat soon" data-s="${esc(r.subject)}" data-t="${esc(r.topic)}" onclick="rateMastery(this.dataset.s,this.dataset.t,1)">Again</button><button class="btn-secondary btn-xs" title="Remembered well" data-s="${esc(r.subject)}" data-t="${esc(r.topic)}" onclick="rateMastery(this.dataset.s,this.dataset.t,5)">Easy</button></div></td>
     </tr>`;
   }
   el.innerHTML = h + '</tbody></table>';
@@ -1293,17 +1453,20 @@ async function refresh() {
   document.getElementById('planMd').textContent = p.plan_md || 'No plan yet.';
   const prog = p.progress || {};
   lastDoneDays = new Set(prog.done_days || []);
+  lastDoneTopics = new Set(prog.done_topics || []);
   lastPlanDays = prog.plan || [];
   document.getElementById('cntDays').textContent = `${lastPlanDays.length}d`;
   if (!selectedPlanDate && lastPlanDays.length) selectedPlanDate = lastPlanDays[0].date;
   renderAllCalendars();
   renderSelectedDayAgenda();
 
-  const ss = p.study_sessions || {};
-  if (ss.total_minutes != null) document.getElementById('loggedFocusStat').textContent = `${ss.total_minutes}m logged`;
-  if (p.flags) { studyFlags = p.flags; renderFlagsNavCount(); renderChatFlagsBanner(); }
+  lastFocusSummary = p.study_sessions || {};
+  if (lastFocusSummary.total_minutes != null) document.getElementById('loggedFocusStat').textContent = `${lastFocusSummary.total_minutes}m logged`;
+  lastQuizSummary = p.quiz_summary || {};
+  if (p.flags) { studyFlags = p.flags; renderFlagsNavCount(); }
+  renderChatFlagsBanner();
 
-  const qs = p.quiz_summary || {};
+  const qs = lastQuizSummary;
   document.getElementById('topQuiz').textContent = qs.attempts > 0 ? `${qs.avg_pct}% (${qs.attempts})` : '-';
   if (qs.attempts > 0) {
     let qh = `<p style="margin:0 0 8px;font-size:12.5px">Attempts: <strong class="num">${esc(qs.attempts)}</strong> · Avg accuracy: <strong class="lime num">${esc(qs.avg_pct)}%</strong></p><table><thead><tr><th>Subject</th><th>Score</th><th>Accuracy</th></tr></thead><tbody>`;
@@ -1479,8 +1642,15 @@ async function runCatchup() {
   } finally { if (btn) btn.disabled = false; }
 }
 
-// Chat & Flag Awareness
+// Chat, Student Progress & Flag Awareness
 function renderChatFlagsBanner() {
+  const pb = document.getElementById('chatProgressBar');
+  if (pb) {
+    const qStr = lastQuizSummary.attempts > 0 ? `Quiz avg: ${lastQuizSummary.avg_pct}% (${lastQuizSummary.attempts} runs)` : 'No quizzes graded yet';
+    const fStr = `Focus logged: ${lastFocusSummary.total_minutes || 0}m`;
+    const dStr = `Schedule: ${lastDoneDays.size}/${lastPlanDays.length}d done`;
+    pb.innerHTML = `<span class="tag ok">AI Memory Active</span><span class="tag num">${esc(qStr)}</span><span class="tag num">${esc(fStr)}</span><span class="tag num">${esc(dStr)}</span>`;
+  }
   const bar = document.getElementById('chatFlagsBar');
   if (!bar) return;
   if (!studyFlags.length) { bar.style.display = 'none'; return; }
@@ -1520,7 +1690,7 @@ async function loadChatHistory() {
   const box = document.getElementById('chatBox');
   const msgs = r.messages || [];
   if (!msgs.length) {
-    box.innerHTML = `<div class="bubble bot"><div style="font-weight:600;color:var(--teal);margin-bottom:4px">Grounded Study Assistant Ready</div><div>Select Subject Scope above or click a starter below:</div><div class="starter-chips"><button class="btn-secondary btn-xs" onclick="askPrompt('Summarize key exam concepts and formulas from my notes')">Summarize key concepts</button><button class="btn-secondary btn-xs" onclick="askPrompt('Explain the questions I marked for study step by step')">Explain my marked items</button><button class="btn-secondary btn-xs" onclick="askPrompt('Give me 3 focused practice questions with solutions')">3 practice questions</button></div></div>`;
+    box.innerHTML = `<div class="bubble bot"><div style="font-weight:600;color:var(--teal);margin-bottom:4px">Grounded Study Assistant Ready</div><div>I track your quiz scores, focus sessions, deadlines &amp; marked items. Try a starter:</div><div class="starter-chips"><button class="btn-secondary btn-xs" onclick="askPrompt('Analyze my quiz scores, missed items, and weak topics to tell me what to study next')">Analyze my quiz progress</button><button class="btn-secondary btn-xs" onclick="askPrompt('Summarize key exam concepts and formulas from my notes')">Summarize key concepts</button><button class="btn-secondary btn-xs" onclick="askPrompt('Explain the questions I marked for study step by step')">Explain my marked items</button></div></div>`;
     return;
   }
   box.innerHTML = msgs.map(m => {

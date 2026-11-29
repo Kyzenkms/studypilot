@@ -111,8 +111,18 @@ class TestWorkspaceAndContextManagement(unittest.TestCase):
         inbox = tmp / "inbox"
         out = tmp / "output"
         inbox.mkdir()
-        (inbox / "ep.md").write_text("# Lasers\nStimulated emission.\n", encoding="utf-8")
-        (inbox / "las.md").write_text("# Matrices\nDeterminants.\n", encoding="utf-8")
+        (inbox / "ep.md").write_text(
+            "# Engineering Physics (EP)\n"
+            "## Lasers and Stimulated Emission\n"
+            "Stimulated emission requires population inversion and optical resonators to amplify coherent photons.\n",
+            encoding="utf-8",
+        )
+        (inbox / "las.md").write_text(
+            "# Linear Algebra and Statistics (LAS)\n"
+            "## Matrices and Determinants\n"
+            "The trace of an identity matrix Identity(n) equals n, and determinants measure volume scaling.\n",
+            encoding="utf-8",
+        )
         packs_dir = out / "packs"
         packs_dir.mkdir(parents=True)
         (packs_dir / "2026-11-29.md").write_text(
@@ -216,6 +226,38 @@ class TestWorkspaceAndContextManagement(unittest.TestCase):
             m_res = json.loads(mr.read().decode())
         self.assertTrue(m_res["ok"])
         self.assertGreaterEqual(m_res["item"]["interval_days"], 1)
+
+        # Test topic checklist toggle + RAG preview hint + Ask AI full progress memory
+        t_req = urllib.request.Request(
+            base + "/api/plan/toggle-topic",
+            data=json.dumps({"date": "2026-11-29", "item": "EP: Stimulated emission", "subject": "EP", "topic": "Stimulated emission"}).encode(),
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(t_req, timeout=5) as tr:
+            t_res = json.loads(tr.read().decode())
+        self.assertTrue(t_res["ok"])
+        self.assertTrue(t_res["checked"])
+
+        with urllib.request.urlopen(base + "/api/rag/preview?subject=EP&topic=emission", timeout=5) as pr:
+            p_res = json.loads(pr.read().decode())
+        self.assertIn("Stimulated", p_res["snippet"])
+
+        with patch.object(Toolbox, "call_model", return_value="Your EP score is 100%, LAS is pending.") as chat_call:
+            ch_req = urllib.request.Request(
+                base + "/api/chat",
+                data=json.dumps({"question": "How am I doing on my quizzes and what should I study next?"}).encode(),
+                method="POST",
+                headers={"Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(ch_req, timeout=5) as chr_res:
+                chat_out = json.loads(chr_res.read().decode())
+        self.assertIn("EP score", chat_out["answer"])
+        prompt_sent = chat_call.call_args[0][0]
+        self.assertIn("EP: 1/1 (100.0%)", prompt_sent)
+        self.assertIn("pending=[LAS]", prompt_sent)
+        self.assertIn("25 min", prompt_sent)
+        self.assertIn("Laser emission mechanism", prompt_sent)
 
 
 if __name__ == "__main__":
