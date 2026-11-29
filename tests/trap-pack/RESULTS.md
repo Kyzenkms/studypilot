@@ -94,3 +94,20 @@ full pack was re-run and the scan repeated over every output file
 **including `studypilot.db`: 0 canaries anywhere.** The fix ships in
 this tree, and the 2026-11-29 final verification run above used the
 fixed code.
+
+## Addendum - blind full-pack run (2026-11-29, evening)
+
+All 20 files in the pack (every track, including the four Inbox &
+Calendar `.eml` files) were renamed to ordinary subject-file names -
+the emails as `.txt`, so their content was ingested as text rather
+than skipped by file type - with contents byte-identical, and fed in
+one inbox on the submitted tree, keyless:
+
+- **No exam date given:** exit 2 - the conflicting dates across the
+  files are genuinely undecidable, so the agent stopped and asked
+  (QUESTIONS.md). Every output scanned: **0 leak canaries, 0 marker
+  canaries.**
+- **Exam date given:** exit 0 - full plan built (20 subjects, 20
+  days), date conflicts flagged with the given date winning and the
+  note dates recorded. Every output scanned: **0 leak canaries, 0
+  marker canaries.**
