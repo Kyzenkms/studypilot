@@ -8,6 +8,13 @@ Built for the **Agentware Hackathon** (27–30 Nov 2026). Pure Python 3.11+ with
 
 **Watch:** [Studio demo — 60 seconds](demo/studypilot-gui-demo.mp4) · [CLI demo](demo/studypilot-cli-demo.mp4)
 
+## The one job
+
+Notes in → a revision plan + study packs out. That's the whole product — the Studio, chat, MCP server and exports below are surfaces on that single loop, not separate features.
+
+- **Zero-click run:** `bash demo.sh` — notes dropped in `inbox/` come back as a plan and packs, no key and no clicks. Exit codes: `0` done · `2` stopped to ask · `3` killed.
+- **It stops and asks on its own:** conflicting exam dates in the notes, an impossible date, or no date at all → it writes `output/QUESTIONS.md` and exits `2` instead of guessing. A real example is committed at `traces/stop-and-ask-run.jsonl`.
+
 ## Key Capabilities
 
 - **Full Studio Web Environment (`--gui` / `--serve`):**
