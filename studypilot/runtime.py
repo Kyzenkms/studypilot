@@ -24,6 +24,36 @@ from trace import Trace
 class StudyPilotEngine:
     """Layered autonomous revision agent with incremental cache, SM-2, and kill switch."""
 
+    def _ask_on_the_go(self, questions: list[str], trace: Trace) -> str | None:
+        """Ask the user directly in the run and wait briefly for an answer.
+
+        The questions are printed and traced the moment they arise. The
+        wait only happens at a real terminal - unattended runs (judges,
+        daemons, pipes) never hang: the caller falls back to its
+        documented default and logs that it did.
+        """
+        import select
+        import sys
+
+        for q in questions:
+            print(f"  ? {q}")
+        trace.log("ask_raised", questions=questions)
+        if not sys.stdin or not sys.stdin.isatty():
+            return None
+        print(
+            "  Your answer (e.g. a date) within 20 seconds, "
+            "or Enter to continue on the default: ",
+            end="",
+            flush=True,
+        )
+        try:
+            ready, _, _ = select.select([sys.stdin], [], [], 20)
+        except Exception:
+            return None
+        if not ready:
+            return None
+        return sys.stdin.readline().strip() or None
+
     def __init__(self, cfg: RunConfig, kill_event: threading.Event | None = None):
         self.cfg = cfg
         self.box = Toolbox(cfg.inbox, cfg.output)
@@ -350,6 +380,37 @@ class StudyPilotEngine:
                 questions.append(
                     "No exam date given and none found in the notes. Re-run with --exam-date YYYY-MM-DD."
                 )
+        # ---- ask on the go: a date question with a usable default does not
+        # halt the run. The question is asked directly; an answer wins, and
+        # no answer means the latest date in the notes is used and logged
+        # as an assumption. Only a question with NO default (e.g. no date
+        # anywhere) still stops the run at the QUESTIONS.md step below.
+        if questions and exam is None and all_note_dates:
+            answer = self._ask_on_the_go(questions, trace)
+            chosen = safety.parse_date(answer, default_year) if answer else None
+            if chosen is not None:
+                exam, exam_source = chosen, "answered in the run"
+                trace.log("ask_answered", questions=questions, answer=str(chosen))
+                print(f"  got it - planning on {chosen.isoformat()} (your answer)")
+            else:
+                exam = max(all_note_dates)
+                exam_source = "latest date in your notes (asked on the go, no answer - assumed)"
+                trace.log(
+                    "ask_unanswered_default_used",
+                    questions=questions,
+                    assumed=str(exam),
+                )
+                report_lines.append(
+                    f"- ASKED, NO ANSWER: {questions[0]} Continued on the latest "
+                    f"date in your notes ({exam.isoformat()}); re-run with "
+                    "--exam-date if that is wrong."
+                )
+                print(
+                    f"  no answer - continuing on {exam.isoformat()} "
+                    "(latest date in your notes; assumption logged)"
+                )
+            questions.clear()
+
         resolved = {s: exam_dates.get(s.upper(), exam) for s in subjects}
         resolved_sources: dict[str, str] = {}
         for s in subjects:

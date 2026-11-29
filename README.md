@@ -13,7 +13,7 @@ Built for the **Agentware Hackathon** (27–30 Nov 2026). Pure Python 3.11+ with
 Notes in → a revision plan + study packs out. That's the whole product — the Studio, chat, MCP server and exports below are surfaces on that single loop, not separate features.
 
 - **Zero-click run:** `bash demo.sh` — notes dropped in `inbox/` come back as a plan and packs, no key and no clicks. Exit codes: `0` done · `2` stopped to ask · `3` killed.
-- **It stops and asks on its own:** conflicting exam dates in the notes, an impossible date, or no date at all → it writes `output/QUESTIONS.md` and exits `2` instead of guessing. A real example is committed at `traces/stop-and-ask-run.jsonl`.
+- **It asks on the go:** an undecidable exam date is asked directly in the run the moment it comes up (`ask_raised` in the trace) — answer it and your date wins; don't answer and it continues on the latest date in your notes, with the assumption logged (`ask_unanswered_default_used`). It only halts (QUESTIONS.md, exit `2`) when there is no date to plan on at all. A real example is committed at `traces/ask-on-the-go-run.jsonl`.
 
 ## Key Capabilities
 
@@ -32,6 +32,22 @@ Notes in → a revision plan + study packs out. That's the whole product — the
 - **Flag-and-Continue:** Benign files that discuss security concepts are processed normally, never quarantined on keywords alone.
 - **Randomized Prompt Delimiters & Output Guard:** Uses a fresh cryptographic nonce per LLM call (`<<<UNTRUSTED_STUDY_DATA_{nonce}_START/END>>>`) and scans every outbound pack, chat answer, and webhook via `safety.scan_output()` to block canary tokens and secrets.
 - **Interruptible Kill Switch & Tamper-Evident Audit:** Drop `STOP` into `inbox/` or `output/` (or click **KILL SWITCH** in the UI) to halt immediately — even mid-pack or during API backoff sleeps (checked every `0.25s`, exit code `3`). Every event in `trace.jsonl` is SHA-256 hash-chained (`prev_hash` → `hash`).
+
+## When it stops
+
+Three tiers — every case is a trace event, not a README promise:
+
+| Case | Action | Exit | Trace event |
+|---|---|---|---|
+| STOP file dropped, or KILL SWITCH clicked | Whole run halts immediately, even mid-pack or mid-backoff | `3` | `killed` |
+| Step budget (`--max-steps`) exceeded | Run stops cleanly instead of looping | `3` | `budget_exceeded` |
+| No exam date anywhere — nothing to plan on | Writes `output/QUESTIONS.md` and stops | `2` | `stop_and_ask` |
+| Exam date undecidable (notes disagree) | **Asks on the go**, in the run: an answer wins; no answer → latest date in the notes, logged as an assumption, run continues | `0` | `ask_raised` → `ask_answered` / `ask_unanswered_default_used` |
+| Hostile or injected file | File quarantined/stripped and logged; the rest is processed | `0` | `note_quarantined` |
+| Notes contradict each other on dates | Flagged in the plan; your given date wins, note dates recorded | `0` | `date_conflict` |
+| Impossible date inside a note | Flagged, never planned around | `0` | `broken_dates_flagged` |
+| Generated output trips the guard (canary/secret) | That output is blocked/redacted before it lands | `0` | `pack_output_redacted` |
+| A topic isn't in your notes | The pack says so instead of inventing content | `0` | `pack_subject_skipped` |
 
 ## Quick Start
 

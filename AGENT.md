@@ -7,8 +7,12 @@ the student's exam date(s). Output: an adaptive day-by-day revision plan
 (with SM-2 spaced-repetition priority), a daily flashcard + quiz pack
 grounded in those notes, an ingest report, a live status heartbeat
 (`output/status.json`), a SQLite mastery/cache store (`output/studypilot.db`),
-and a full JSONL audit trace. When material is missing, broken or
-contradictory it stops and asks (`output/QUESTIONS.md`, exit code 2).
+and a full JSONL audit trace. When material is contradictory it asks
+on the go - the question is printed in the run and traced the moment
+it arises; an answer wins, and with no answer it continues on a
+documented default (the latest date in the notes) with the assumption
+logged. It halts with `output/QUESTIONS.md` (exit code 2) only when
+there is no usable default at all, e.g. no exam date anywhere.
 
 ## Models
 
@@ -53,5 +57,5 @@ fall back to extractive topic lists.
 ## Exit codes
 
 - `0` - plan (and pack, when a model key is configured) written
-- `2` - stopped to ask; see `output/QUESTIONS.md`
+- `2` - stopped to ask with no usable default; see `output/QUESTIONS.md`
 - `3` - halted by the STOP kill switch or step budget
