@@ -160,6 +160,18 @@ class TestWorkspaceAndContextManagement(unittest.TestCase):
         self.assertTrue(c_res["submitted"][0].startswith("EP"))
         self.assertIn("LAS", c_res["catchup_md"])
 
+        # Verify bundled visual assets serve safely and directory traversal is blocked
+        with urllib.request.urlopen(base + "/assets/diagrams/diagram.js", timeout=5) as ar:
+            self.assertEqual(ar.status, 200)
+            self.assertIn("javascript", ar.headers.get("Content-Type", ""))
+        with urllib.request.urlopen(base + "/assets/icons/gemini.svg", timeout=5) as ir:
+            self.assertEqual(ir.status, 200)
+            self.assertIn("svg", ir.headers.get("Content-Type", ""))
+        for bad in ("/assets/../config.py", "/assets/%2e%2e/agent.py", "/assets/nonexistent.svg"):
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(base + bad, timeout=5)
+            self.assertIn(ctx.exception.code, (403, 404))
+
 
 if __name__ == "__main__":
     unittest.main()

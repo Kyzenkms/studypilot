@@ -12,7 +12,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 import packs
 import safety
@@ -122,6 +122,18 @@ def _parse_exam_dates_map(raw: str) -> dict[str, str]:
     return out
 
 
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+_STATIC_MIME = {
+    ".svg": "image/svg+xml; charset=utf-8",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".css": "text/css; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+}
+
+
 def serve_dashboard(cfg: RunConfig) -> int:
     """Start the local StudyPilot Studio Control Room HTTP server."""
     output = cfg.output.resolve()
@@ -162,6 +174,30 @@ def serve_dashboard(cfg: RunConfig) -> int:
 
             if path == "/":
                 self._text_download(200, "text/html; charset=utf-8", _HTML)
+                return
+
+            if path.startswith("/assets/"):
+                rel = unquote(path[len("/assets/"):]).lstrip("/")
+                if not rel or ".." in Path(rel).parts:
+                    self._json(403, {"error": "forbidden"})
+                    return
+                static_root = STATIC_DIR.resolve()
+                target = (static_root / rel).resolve()
+                ctype = _STATIC_MIME.get(target.suffix.lower())
+                if (
+                    static_root not in target.parents
+                    or not target.is_file()
+                    or not ctype
+                ):
+                    self._json(404, {"error": "asset not found"})
+                    return
+                data = target.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Cache-Control", "public, max-age=3600")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
                 return
 
             if path == "/api/status":
