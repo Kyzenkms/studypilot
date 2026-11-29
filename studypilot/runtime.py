@@ -64,6 +64,11 @@ class StudyPilotEngine:
     def run_once(self) -> int:
         trace = Trace(self.box.output / "trace.jsonl", secrets=self.cfg.secrets)
         monitor = LiveMonitor(self.box.output / "status.json", trace.run_id, self.cfg.max_steps)
+        recovered = self.store.reconcile_interrupted_runs()
+        for stale_tmp in list(self.box.output.glob("*.tmp")) + list(self.box.output.glob("*/*.tmp")):
+            stale_tmp.unlink(missing_ok=True)
+        if recovered:
+            trace.log("recovered_interrupted_runs", run_ids=recovered)
         self.store.start_run(trace.run_id)
         steps = 0
         files_ok = 0

@@ -339,6 +339,19 @@ class StudyStore:
         return out
 
     # ---- run history --------------------------------------------------
+    def reconcile_interrupted_runs(self) -> list[str]:
+        """Mark any stale 'running' runs (from SIGKILL/crash) cleanly as recovered."""
+        now = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        with self._connect() as conn:
+            rows = conn.execute("SELECT run_id FROM runs WHERE status = 'running'").fetchall()
+            stale = [str(r["run_id"]) for r in rows]
+            if stale:
+                conn.execute(
+                    "UPDATE runs SET status = 'interrupted_recovered', finished_at = ? WHERE status = 'running'",
+                    (now,),
+                )
+        return stale
+
     def start_run(self, run_id: str) -> None:
         now = time.strftime("%Y-%m-%dT%H:%M:%S%z")
         with self._connect() as conn:

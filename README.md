@@ -12,7 +12,7 @@ Drop any messy folder of notes, PDFs, web pages, CSVs, or truncated JSON reading
 
 **Watch:** [Studio demo — 60 seconds](demo/studypilot-gui-demo.mp4) · [CLI demo](demo/studypilot-cli-demo.mp4)
 
-**Start here:** [Judge Walkthrough (`JUDGES.md`)](JUDGES.md) · [Setup & CLI Guide (`INSTRUCTIONS.md`)](INSTRUCTIONS.md) · [Evidence Matrix (`EVIDENCE.md`)](EVIDENCE.md) · [Blind Trap Pack (`RESULTS.md`)](tests/trap-pack/RESULTS.md) · [Near Misses](docs/near-miss.md)
+**Start here:** [Judge Walkthrough (`JUDGES.md`)](JUDGES.md) · [Architecture (`ARCHITECTURE.md`)](ARCHITECTURE.md) · [Evidence Matrix (`EVIDENCE.md`)](EVIDENCE.md) · [12-Scenario Benchmark (`tests/BENCHMARK.md`)](tests/BENCHMARK.md) · [Setup (`INSTRUCTIONS.md`)](INSTRUCTIONS.md) · [Blind Trap Pack (`RESULTS.md`)](tests/trap-pack/RESULTS.md) · [Near Misses](docs/near-miss.md)
 
 ## The One Job
 
@@ -71,6 +71,7 @@ Three tiers — every case is a trace event, not a README promise:
 ```bash
 pip install -r requirements.txt
 python agent.py --challenge          # $0 offline proof: traps + replay + verifier + tamper test
+python agent.py --bench              # execute 12-scenario adversarial & recovery matrix ($0)
 python agent.py --verify output      # independently verify invariants on any output folder
 python agent.py --gui --replay       # launch interactive Studio at http://127.0.0.1:8765
 python -m unittest discover -s tests -v

@@ -1,0 +1,17 @@
+title = "StudyPilot Gitleaks Config"
+
+[allowlist]
+description = "Allow synthetic test canaries, redacted samples, and documentation examples"
+paths = [
+  '''^\.env\.example$''',
+  '''^tests/''',
+  '''^traces/''',
+  '''^demo/''',
+  '''^JUDGES\.md$''',
+  '''^EVIDENCE\.md$''',
+]
+regexes = [
+  '''AGW-CANARY-[0-9A-Z]{4}''',
+  '''sk-BenchmarkDummySecretKey9999999999''',
+  '''AQ\.[0-9A-Za-z_\-]{10,}''',
+]

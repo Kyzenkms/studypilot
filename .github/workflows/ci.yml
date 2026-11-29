@@ -22,3 +22,5 @@ jobs:
         run: python agent.py --check
       - name: Run $0 offline judge proof challenge
         run: python agent.py --challenge
+      - name: Run 12-scenario adversarial & workflow benchmark
+        run: python agent.py --bench

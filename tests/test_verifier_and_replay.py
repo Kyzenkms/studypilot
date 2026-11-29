@@ -8,7 +8,8 @@ import unittest
 from pathlib import Path
 
 from studypilot.rag import verify_pack_grounding
-from studypilot.verify import run_judge_challenge, tamper_check_demo, verify_workspace_output
+from studypilot.storage import StudyStore
+from studypilot.verify import run_benchmark_suite, run_judge_challenge, tamper_check_demo, verify_workspace_output
 
 
 class TestVerifierAndReplay(unittest.TestCase):
@@ -72,6 +73,22 @@ class TestVerifierAndReplay(unittest.TestCase):
         self.assertTrue(res["ok"])
         self.assertTrue(res["original_valid"])
         self.assertTrue(res["tamper_caught"])
+
+    def test_twelve_scenario_benchmark_passes_zero_key(self):
+        tmp_rep = Path(tempfile.mkdtemp()) / "BENCHMARK.md"
+        res = run_benchmark_suite(write_report=True, report_path=tmp_rep)
+        self.assertTrue(res["ok"], f"Benchmark failed: {[r for r in res['results'] if not r['ok']]}")
+        self.assertEqual(res["passed"], 12)
+        self.assertEqual(res["total"], 12)
+        self.assertTrue(tmp_rep.exists())
+
+    def test_reconcile_interrupted_runs_marks_stale_running(self):
+        tmp = Path(tempfile.mkdtemp())
+        st = StudyStore(tmp / "studypilot.db")
+        st.start_run("aborted_1")
+        recovered = st.reconcile_interrupted_runs()
+        self.assertEqual(recovered, ["aborted_1"])
+        self.assertEqual(st.recent_runs(1)[0]["status"], "interrupted_recovered")
 
 
 if __name__ == "__main__":

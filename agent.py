@@ -24,7 +24,7 @@ from studypilot.compliance import run_compliance_check
 from studypilot.config import RunConfig, collect_secrets, load_dotenv
 from studypilot.dashboard import serve_dashboard
 from studypilot.runtime import StudyPilotEngine, watch_loop
-from studypilot.verify import run_judge_challenge, verify_workspace_output
+from studypilot.verify import run_benchmark_suite, run_judge_challenge, verify_workspace_output
 
 MAX_STEPS_DEFAULT = 200
 
@@ -61,12 +61,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--replay", action="store_true", help="run in $0 offline replay mode using recorded fixtures")
     ap.add_argument("--verify", nargs="?", const="output", metavar="DIR", help="independently verify output/ invariants & trace hash-chain")
     ap.add_argument("--challenge", action="store_true", help="run $0 end-to-end judge proof challenge with trap + tamper checks")
+    ap.add_argument("--bench", action="store_true", help="run 12-scenario adversarial & workflow benchmark matrix ($0)")
     ap.add_argument("--proof-dir", default=".studypilot/judge-proof", help="workspace directory for --challenge")
     ap.add_argument("--check", action="store_true", help="run Agentware submission compliance audit")
     args = ap.parse_args(argv)
 
     if args.check:
         return run_compliance_check(Path("."))
+
+    if args.bench:
+        res = run_benchmark_suite(write_report=True)
+        return 0 if res["ok"] else 1
 
     if args.verify:
         res = verify_workspace_output(Path(args.verify), exam_dates=args.exam_dates)

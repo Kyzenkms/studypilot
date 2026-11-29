@@ -1600,6 +1600,10 @@ function renderPack() {
       : `<span class="tag warn">Not Submitted</span>`;
 
     html += `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"><div style="display:flex;align-items:center;gap:8px"><span class="subj-chip">${esc(sub.subject)}</span><strong>Quiz &amp; Study Help Flags</strong></div>${statusPill}</div>`;
+    const pg = (currentPack.grounding && currentPack.grounding.per_subject && currentPack.grounding.per_subject[sub.subject]) || null;
+    if (pg && pg.matched_sections && pg.matched_sections.length) {
+      html += `<div style="font-size:11.5px;color:var(--muted);margin:-4px 0 10px">Grounded <strong class="num" style="color:var(--lime)">${esc(pg.pct)}%</strong> &middot; Sources: ${pg.matched_sections.map(x => `<span>${esc(x)}</span>`).join(', ')}</div>`;
+    }
     if (sub.note) html += `<p style="color:var(--muted);font-size:12.5px;margin:0 0 10px">${esc(sub.note)}</p>`;
 
     const quizzes = sub.quiz || [];

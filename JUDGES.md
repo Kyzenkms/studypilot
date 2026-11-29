@@ -50,6 +50,14 @@ python agent.py --verify .studypilot/judge-proof/output --exam-dates "IKS=2026-1
 
 Expect `StudyPilot Independent Verifier: VERIFIED` (exit code `0`).
 
+## 4b. Run the 12-Scenario Executable Benchmark ($0)
+
+```bash
+python agent.py --bench
+```
+
+Runs 12 real end-to-end scenarios (zero-width/BiDi, HTML hidden lures, Base64/homoglyph payloads, malformed JSON, ragged CSV, cp1252 encoding fallback, benign security text, date conflict supremacy, crash `kill -9` recovery, mid-run `STOP`, multi-unit merge + grounded replay, and 1-byte tamper catch) and writes `tests/BENCHMARK.md`.
+
 ## 5. Run the Interactive Studio UI in Zero-Key Replay Mode
 
 ```bash

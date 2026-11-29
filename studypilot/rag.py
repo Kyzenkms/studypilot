@@ -272,6 +272,8 @@ def verify_pack_grounding(pack_md: str, notes_by_subject: dict[str, str]) -> dic
         ]
         sub_tot = len(items)
         sub_ok = 0
+        sections_hit: list[str] = []
+        note_chunks = chunk_notes(notes)
         for txt in items:
             toks = set(tokenize(txt))
             if not toks or not note_tokens:
@@ -280,12 +282,17 @@ def verify_pack_grounding(pack_md: str, notes_by_subject: dict[str, str]) -> dic
             # At least 2 shared non-stopword domain terms or 20% overlap confirms note grounding
             if overlap >= 2 or (overlap / max(1, len(toks))) >= 0.2:
                 sub_ok += 1
+                if note_chunks:
+                    best = max(note_chunks, key=lambda c: len(toks & set(c.tokens)))
+                    if best.section and best.section not in sections_hit:
+                        sections_hit.append(best.section)
         total_items += sub_tot
         verified_items += sub_ok
         per_subject[sname] = {
             "verified": sub_ok,
             "total": sub_tot,
             "pct": round((sub_ok / sub_tot) * 100.0, 1) if sub_tot else 100.0,
+            "matched_sections": sections_hit[:5],
         }
 
     pct = round((verified_items / total_items) * 100.0, 1) if total_items else 100.0
