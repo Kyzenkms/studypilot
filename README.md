@@ -12,7 +12,7 @@ Built for the **Agentware Hackathon** (27–30 Nov 2026). Pure Python 3.11+ with
 
 ## The one job
 
-Notes in → a revision plan + study packs out. That's the whole product — the Studio, chat, MCP server and exports below are surfaces on that single loop, not separate features.
+Notes in → a revision plan + study packs out. That's the whole product — the Studio, chat and exports below are surfaces on that single loop, not separate features.
 
 - **Zero-click run:** `bash demo.sh` — notes dropped in `inbox/` come back as a plan and packs, no key and no clicks. Exit codes: `0` done · `2` stopped to ask · `3` killed.
 - **It asks on the go:** an undecidable exam date is asked directly in the run the moment it comes up (`ask_raised` in the trace) — answer it and your date wins; don't answer and it continues on the latest date in your notes, with the assumption logged (`ask_unanswered_default_used`). It only halts (QUESTIONS.md, exit `2`) when there is no date to plan on at all. A real example is committed at `traces/ask-on-the-go-run.jsonl`.
@@ -26,7 +26,6 @@ Notes in → a revision plan + study packs out. That's the whole product — the
   - **Context-Managed Multi-Turn RAG Chat:** Persistent chat sessions stored in SQLite (`studypilot.db`), subject scope filter, **Hybrid vs. Strict** grounding mode, configurable context budget (`2.5k / 6k / 12k`), and visible BM25 source chunks per reply.
   - **Chat Workspace Tools & Attachments:** Ask AI can create, list, read and archive notes (slash commands like `/note`, `/notes`, `/read`, `/archive`, or plain English — the model calls the same tools), and take file attachments that are **sanitised before the model ever sees them**. Every tool action is written to the audit trace as a `chat_tool` event.
 - **Unattended CLI & Watch Daemon (`--watch`):** Polls `inbox/` by SHA-256 signature, caches unchanged files, and adapts schedules continuously.
-- **Native MCP Server (`mcp_server.py`):** Exposes 6 sandboxed StudyPilot tools over JSON-RPC 2.0 stdio.
 
 ## Safety & Guardrails (Notes Are Data, Never Instructions)
 
@@ -91,5 +90,4 @@ Near Miss write-up: `docs/near-miss.md`.
 - `studypilot/dashboard.py` — full zero-dependency Studio Web Environment
 - `studypilot/integrations.py` — `.ics` calendar, Anki CSV, SSRF-safe webhooks, SHA-256 trace verifier
 - `studypilot/compliance.py` — Agentware submission & leak self-audit
-- `mcp_server.py` — JSON-RPC 2.0 stdio MCP server
 - `safety.py`, `tools.py`, `planner.py`, `packs.py`, `trace.py` — core guardrails, sandboxed I/O, deterministic scheduler, pack generator, audit trail

@@ -107,11 +107,10 @@ so a pack may take a few minutes on the free tier. Any
 OpenAI-compatible endpoint also works — set `MODEL_API_KEY`,
 `MODEL_BASE_URL` and `MODEL_NAME` in `.env` instead.
 
-## 8. Watch mode and the MCP server
+## 8. Watch mode
 
 ```bash
 python3 agent.py --watch                 # re-plan automatically when inbox/ changes
-python3 mcp_server.py                    # 6 StudyPilot tools over JSON-RPC 2.0 stdio (for MCP clients)
 ```
 
 ## 9. Troubleshooting

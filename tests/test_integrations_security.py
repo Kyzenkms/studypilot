@@ -1,4 +1,4 @@
-"""Tests for integrations, MCP server, tamper-evident trace chain, and security hardening."""
+"""Tests for integrations, tamper-evident trace chain, and security hardening."""
 import json
 import sys
 import tempfile
@@ -9,7 +9,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import safety
-from mcp_server import StudyPilotMCP
 from studypilot.integrations import (
     _is_safe_webhook_url,
     export_anki_csv,
@@ -70,7 +69,7 @@ class TestSecurityHardening(unittest.TestCase):
         self.assertFalse(ok2)
 
 
-class TestIntegrationsAndMCP(unittest.TestCase):
+class TestIntegrations(unittest.TestCase):
     def test_ics_and_anki_exports(self):
         plan = [{"date": "2026-11-28", "kind": "study", "items": ["IKS: Sutras", "LAS: Matrices"]}]
         ics = export_ics(plan, {"IKS": date(2026, 12, 7)})
@@ -83,30 +82,6 @@ class TestIntegrationsAndMCP(unittest.TestCase):
         self.assertIn("Front,Back,Tags", csv_text)
         self.assertIn("Q1,A1,studypilot IKS", csv_text)
 
-    def test_mcp_server_tools_and_kill_switch(self):
-        tmp = Path(tempfile.mkdtemp())
-        inbox = tmp / "inbox"
-        out = tmp / "output"
-        inbox.mkdir()
-        (inbox / "iks.md").write_text("# Unit 1\nNotes", encoding="utf-8")
-        srv = StudyPilotMCP(inbox=inbox, output=out)
-
-        init = srv.handle_request({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
-        self.assertEqual(init["result"]["serverInfo"]["name"], "studypilot-mcp")
-
-        tools_resp = srv.handle_request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
-        names = [t["name"] for t in tools_resp["result"]["tools"]]
-        self.assertIn("studypilot_trigger_kill_switch", names)
-        self.assertIn("studypilot_get_status", names)
-
-        ks_resp = srv.handle_request({
-            "jsonrpc": "2.0",
-            "id": 3,
-            "method": "tools/call",
-            "params": {"name": "studypilot_trigger_kill_switch", "arguments": {}},
-        })
-        self.assertFalse(ks_resp["result"].get("isError", False))
-        self.assertTrue((out / "STOP").exists())
 
 
 if __name__ == "__main__":
