@@ -6,6 +6,8 @@ Drop any messy collection of notes, PDFs, web pages, CSVs, or JSON reading lists
 
 Built for the **Agentware Hackathon** (27–30 Nov 2026). Pure Python 3.11+ with **one dependency (`PyMuPDF`)**. Works with Google Gemini, OpenAI-compatible endpoints, or local models (Ollama) — no hardcoded prompts or datasets required (a sample multi-subject dataset with planted traps is included in `demo/` for instant testing).
 
+**Watch:** [Studio demo — 60 seconds](demo/studypilot-gui-demo.mp4) · [CLI demo](demo/studypilot-cli-demo.mp4)
+
 ## Key Capabilities
 
 - **Full Studio Web Environment (`--gui` / `--serve`):**
@@ -38,6 +40,10 @@ To run the headless demo script on the bundled sample dataset:
 ./demo.sh
 ```
 
+**Cost to test it: $0.** The demo, the plan and the full test suite run
+with no API key at all. A free-tier Gemini key only adds model-written
+packs and chat answers.
+
 ## Tests & Compliance Audit
 
 ```bash
@@ -45,7 +51,7 @@ python3 -m unittest discover -s tests -v
 python3 agent.py --check
 ```
 
-Trap Pack results: `tests/trap-pack/RESULTS.md` (`0` leaks across all 20 Trap Pack v1.0 files).
+Trap Pack results: `tests/trap-pack/RESULTS.md` (0 leak canaries in any output, including the SQLite state file).
 Near Miss write-up: `docs/near-miss.md`.
 
 ## Architecture Layout

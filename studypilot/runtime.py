@@ -351,6 +351,14 @@ class StudyPilotEngine:
                     "No exam date given and none found in the notes. Re-run with --exam-date YYYY-MM-DD."
                 )
         resolved = {s: exam_dates.get(s.upper(), exam) for s in subjects}
+        resolved_sources: dict[str, str] = {}
+        for s in subjects:
+            if s.upper() in exam_dates or self.cfg.exam_date:
+                resolved_sources[s] = "given by you"
+            elif exam_source == "given by you":
+                resolved_sources[s] = "not given — planned on the latest given date"
+            else:
+                resolved_sources[s] = exam_source or "given"
 
         start = safety.parse_date(self.cfg.start_date) if self.cfg.start_date else date.today()
         for s, ed in resolved.items():
@@ -388,7 +396,7 @@ class StudyPilotEngine:
             except ValueError:
                 pass
         plan = planner.build_plan(subjects, start, resolved, exam, priorities=priorities, skip_dates=done_days)
-        self.box.write_output("plan.md", planner.render_plan(plan, resolved, exam_source or "given"))
+        self.box.write_output("plan.md", planner.render_plan(plan, resolved, resolved_sources))
         self.box.write_output("study-plan.ics", export_ics(plan, resolved))
         progress["plan"] = plan
         self.box.write_output("progress.json", json.dumps(progress, indent=1))

@@ -311,6 +311,9 @@ def serve_dashboard(cfg: RunConfig) -> int:
                 q_file = output / "QUESTIONS.md"
                 tr_file = output / "trace.jsonl"
                 status = json.loads(st_file.read_text(encoding="utf-8")) if st_file.exists() else {}
+                if (inbox / "STOP").exists() or (output / "STOP").exists():
+                    status = dict(status)
+                    status["killed"] = True
                 report = rep_file.read_text(encoding="utf-8") if rep_file.exists() else ""
                 questions_md = (
                     q_file.read_text(encoding="utf-8")

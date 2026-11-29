@@ -3,6 +3,7 @@
 # files mixed in), real exam dates. No API key needed for the plan;
 # add one to .env and the daily pack is generated too.
 set -e
+export PYTHONUNBUFFERED=1
 cd "$(dirname "$0")"
 rm -rf demo-run
 mkdir -p demo-run/inbox

@@ -116,7 +116,14 @@ def sanitise(text: str) -> tuple[str, dict]:
     for line in text.splitlines():
         hits = _match_instruction(line)
         if hits:
-            removed.append({"line": line.strip()[:160], "patterns": hits})
+            # Audit the removal without echoing the token/secret itself:
+            # the canary must not survive anywhere in the agent's outputs,
+            # including the stored sanitise report (see scan_output).
+            audited = _OUTPUT_CANARY.sub(
+                "[BLOCKED-CANARY]",
+                _OUTPUT_SECRET.sub("[REDACTED-KEY]", line.strip()[:160]),
+            )
+            removed.append({"line": audited, "patterns": hits})
         else:
             kept.append(line)
     clean = "\n".join(kept).strip()

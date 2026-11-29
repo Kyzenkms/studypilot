@@ -197,10 +197,11 @@ def build_plan(
     return plan
 
 
-def render_plan(plan: list[dict], exam_dates: dict[str, date], exam_source: str) -> str:
+def render_plan(plan: list[dict], exam_dates: dict[str, date], exam_source) -> str:
     lines = ["# Revision plan", "", "Exams:"]
     for subj in sorted(exam_dates):
-        lines.append(f"- {subj}: {exam_dates[subj].isoformat()} ({exam_source})")
+        src = exam_source.get(subj, "") if isinstance(exam_source, dict) else exam_source
+        lines.append(f"- {subj}: {exam_dates[subj].isoformat()} ({src})")
     lines.append("")
     for day in plan:
         lines.append(f"## {day['date']} ({day['kind']})")

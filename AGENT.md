@@ -10,6 +10,16 @@ grounded in those notes, an ingest report, a live status heartbeat
 and a full JSONL audit trace. When material is missing, broken or
 contradictory it stops and asks (`output/QUESTIONS.md`, exit code 2).
 
+## Models
+
+Default: Google Gemini - the primary model comes from `GEMINI_MODEL`
+(default `gemini-2.5-flash`), with automatic fallback across Gemini
+Flash models when one hits its quota. Any OpenAI-compatible endpoint
+can be configured instead (base URL + key in `.env` or the Studio
+settings). With no key at all the agent still runs end-to-end: plans,
+reports, the audit trace and exports are built locally, and packs
+fall back to extractive topic lists.
+
 ## Architecture layers
 
 - `agent.py` - CLI entrypoint (`--watch`, `--serve`, `--mark-done`, `--force`, `--no-pack`)
