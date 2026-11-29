@@ -287,7 +287,12 @@ class Toolbox:
     def save_inbox_file(self, filename: str, raw: bytes) -> Path:
         """Safely store an uploaded/created note inside the sandboxed inbox."""
         clean_name = Path(filename.replace("\\", "/")).name.strip()
-        if not clean_name or clean_name in {".", "..", "STOP"} or clean_name.startswith("."):
+        if (
+            not clean_name
+            or clean_name in {".", "..", "STOP"}
+            or clean_name.startswith(".")
+            or any(ord(c) < 32 or ord(c) == 127 for c in clean_name)
+        ):
             raise NoteError(f"invalid filename: {filename!r}")
         if len(raw) > MAX_NOTE_BYTES:
             raise NoteError(f"file exceeds {MAX_NOTE_BYTES // (1024 * 1024)} MB limit")

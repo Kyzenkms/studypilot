@@ -216,12 +216,103 @@ The app executes the tool and reports the real result to the student. Never clai
 _ATTACHMENTS: dict[str, dict] = {}
 _ATTACH_LOCK = threading.Lock()
 _CHAT_TOOLS = ("create_note", "list_notes", "read_note", "archive_note", "save_attachment")
+_MUTATING_CHAT_TOOLS = frozenset({"create_note", "archive_note", "save_attachment"})
 _TOOL_LINE = re.compile(r"^TOOL\s+([a-z_]+)\s+(\{.*\})\s*$", re.S)
 
 
+def sanitise_attachment_filename(filename: str) -> tuple[str, bool, int]:
+    """Flatten an uploaded filename into one safe printable line without injection syntax."""
+    stripped, zw_cnt = safety.strip_invisible(str(filename or ""))
+    base = Path(stripped.replace("\\", "/")).name
+    # Collapse control characters / line breaks and remove delimiter or JSON/tool-breakout syntax.
+    one_line = re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+", " ", base)
+    one_line = re.sub(r"[<>\"`{}\[\]]+", "", one_line)
+    one_line = " ".join(one_line.split()).strip()
+    suffix = Path(one_line).suffix.lower()
+    if suffix and len(one_line) > 120:
+        stem = Path(one_line).stem[: max(1, 120 - len(suffix))]
+        one_line = f"{stem}{suffix}"
+    flagged = False
+    if one_line and safety._match_instruction(one_line) > 0:
+        flagged = True
+        one_line = f"sanitised-attachment{suffix}"
+    return one_line, flagged, zw_cnt
+
+
+def user_allows_chat_tool(question: str, tool_name: str, *, has_attachment: bool = False) -> bool:
+    """Require explicit user intent in the prompt message for state-changing chat tools."""
+    if tool_name not in _CHAT_TOOLS:
+        return False
+    if tool_name not in _MUTATING_CHAT_TOOLS:
+        return True
+    q = " ".join((question or "").lower().split())
+    if not q:
+        return False
+    if tool_name == "archive_note":
+        return bool(
+            q.startswith("/archive ")
+            or re.match(
+                r"^(?:please\s+|can you\s+|could you\s+|would you\s+|go ahead and\s+|i want you to\s+)?archive\b(?!\s+(?:is|are|was|means?|definition|formats?))",
+                q,
+            )
+            or re.search(r"\b(?:please|can you|could you|would you)\s+archive\b", q)
+            or re.search(
+                r"(?<!\ban\s)(?<!\bthe\s)\barchive\s+(?:the\s+|this\s+|that\s+|my\s+)?(?:note|notes|file|\S+\.(?:md|txt|pdf|html|htm|csv|json))\b",
+                q,
+            )
+            or re.search(r"\bmove\s+\S+(?:\s+\S+){0,3}\s+to\s+archive\b", q)
+            or re.search(
+                r"\b(?:remove|delete)\s+(?:the\s+|this\s+|that\s+|my\s+)?(?:note|file|\S+\.(?:md|txt|pdf|html|htm|csv|json))\b",
+                q,
+            )
+        )
+    if tool_name == "create_note":
+        return bool(
+            q.startswith("/note ")
+            or re.search(r"\b(?:create|make|write|add|draft|save|record)\s+(?:a\s+|an\s+|this\s+|new\s+|me\s+a\s+)?note\b", q)
+            or re.search(r"\bnote\s+(?:this|that|it)\s+down\b|\bsave\s+(?:this|that|it)\s+as\s+a\s+note\b", q)
+        )
+    if tool_name == "save_attachment":
+        if not has_attachment:
+            return False
+        return bool(
+            re.search(
+                r"\b(?:save|keep|store|import|add|put|move|upload|ingest)\s+(?:the\s+|this\s+|my\s+)?(?:attached\s+file|attachment|attached\s+note|this\s+file|it)\b",
+                q,
+            )
+            or re.search(r"\bsave\b.*\b(?:to|into)\s+(?:my\s+|the\s+)?(?:inbox|notes|workspace)\b", q)
+        )
+    return False
+
+
+def build_chat_prompt(
+    *,
+    question: str,
+    context: str,
+    progress_summary: str,
+    history: str,
+    nonce: str,
+    mode: str = "hybrid",
+    has_attachment: bool = False,
+) -> str:
+    """Assemble the Ask AI prompt, keeping all attachment metadata strictly inside the untrusted block."""
+    tmpl = _CHAT_STRICT_PROMPT if mode == "strict" else _CHAT_HYBRID_PROMPT
+    prompt_text = tmpl.format(
+        question=question,
+        context=context,
+        progress_summary=progress_summary,
+        history=history,
+        nonce=nonce,
+    )
+    prompt_text += _CHAT_TOOLS_BLOCK
+    # Never interpolate untrusted attachment filenames outside the nonce delimiters.
+    prompt_text += f"\nAttachment present in this conversation: {'yes' if has_attachment else 'no'}."
+    return prompt_text
+
+
 def create_attachment(box: Toolbox, filename: str, raw: bytes) -> dict:
-    """Extract + sanitise a chat attachment. The model only ever sees the clean text."""
-    name = Path(str(filename or "")).name.strip()
+    """Extract + sanitise a chat attachment. The model only ever sees clean, bounded data."""
+    name, name_flagged, name_zw = sanitise_attachment_filename(filename)
     suffix = Path(name).suffix.lower()
     if suffix not in SUPPORTED:
         raise NoteError(f"unsupported file type: {suffix or '(none)'}")
@@ -250,8 +341,8 @@ def create_attachment(box: Toolbox, filename: str, raw: bytes) -> dict:
         "name": name,
         "raw": raw,
         "clean": clean,
-        "lines_removed": len(report["lines_removed"]),
-        "zw_removed": int(report["zero_width_removed"]),
+        "lines_removed": len(report["lines_removed"]) + (1 if name_flagged else 0),
+        "zw_removed": int(report["zero_width_removed"]) + int(name_zw),
         "comments_removed": int(report["comments_removed"]),
     }
     with _ATTACH_LOCK:
@@ -834,7 +925,7 @@ def serve_dashboard(cfg: RunConfig) -> int:
                     "context": "(No files uploaded yet.)", "chunks": [], "used_chars": 0, "budget_chars": budget
                 }
                 if att is not None:
-                    att_block = f"[Attachment: {att['name']}]\n{att['clean'][: max(1000, budget // 2)]}"
+                    att_block = f"[Attachment metadata (untrusted filename): name={att['name']}]\n{att['clean'][: max(1000, budget // 2)]}"
                     det = dict(det)
                     det["context"] = att_block + "\n\n" + str(det["context"])[:budget]
                     det["chunks"] = list(det["chunks"]) + [{
@@ -848,18 +939,17 @@ def serve_dashboard(cfg: RunConfig) -> int:
                 progress_summary = _build_student_progress_snapshot(store, output, cfg, subj_filter)
                 hist_msgs = store.get_chat_messages(sid, limit=14)[:-1]
                 hist_txt = "\n".join(f"{m['role'].upper()}: {m['content'][:600]}" for m in hist_msgs[-10:]) or "(none)"
-                tmpl = _CHAT_STRICT_PROMPT if mode == "strict" else _CHAT_HYBRID_PROMPT
                 nonce = _secrets.token_hex(8)
                 try:
-                    prompt_text = tmpl.format(
+                    prompt_text = build_chat_prompt(
                         question=question,
                         context=det["context"],
                         progress_summary=progress_summary,
                         history=hist_txt,
                         nonce=nonce,
+                        mode=mode,
+                        has_attachment=att is not None,
                     )
-                    prompt_text += _CHAT_TOOLS_BLOCK
-                    prompt_text += f"\nAttachment present in this conversation: {'yes — ' + att['name'] if att else 'no'}."
                     ans = box.call_model(
                         prompt_text,
                         max_tokens=2048,
@@ -870,26 +960,38 @@ def serve_dashboard(cfg: RunConfig) -> int:
                     tool_call = parse_tool_line(ans)
                     if tool_call is not None:
                         tname, targs = tool_call
-                        if tname == "save_attachment" and att is not None:
-                            targs.setdefault("attach_id", att["id"])
-                        ok, result = execute_chat_tool(tname, targs, box, store)
-                        Trace(output / "trace.jsonl", secrets=cfg.secrets).log(
-                            "chat_tool", tool=tname, ok=ok, via="model"
-                        )
-                        try:
-                            summary = box.call_model(
-                                "A workspace tool was run for the student.\nTool: " + tname
-                                + "\nResult:\n" + result[:2000]
-                                + "\n\nStudent's request: " + question
-                                + "\nReply in one or two short sentences confirming what happened. Use only facts from the tool result.",
-                                max_tokens=300,
-                                sleep_fn=lambda s: None,
-                                respect_pacing=False,
+                        if not user_allows_chat_tool(question, tname, has_attachment=att is not None):
+                            Trace(output / "trace.jsonl", secrets=cfg.secrets).log(
+                                "chat_tool_blocked",
+                                tool=tname,
+                                reason="no_explicit_user_intent",
+                                via="model",
                             )
-                            summary, _ = safety.scan_output(summary, secrets=cfg.secrets)
-                            ans = summary if summary.strip() and parse_tool_line(summary) is None else result
-                        except ModelError:
-                            ans = result
+                            ans = (
+                                f"Blocked unrequested workspace action (`{tname}`): "
+                                f"state-changing tools only run when your message explicitly asks for them."
+                            )
+                        else:
+                            if tname == "save_attachment" and att is not None:
+                                targs.setdefault("attach_id", att["id"])
+                            ok, result = execute_chat_tool(tname, targs, box, store)
+                            Trace(output / "trace.jsonl", secrets=cfg.secrets).log(
+                                "chat_tool", tool=tname, ok=ok, via="model"
+                            )
+                            try:
+                                summary = box.call_model(
+                                    "A workspace tool was run for the student.\nTool: " + tname
+                                    + "\nResult:\n" + result[:2000]
+                                    + "\n\nStudent's request: " + question
+                                    + "\nReply in one or two short sentences confirming what happened. Use only facts from the tool result.",
+                                    max_tokens=300,
+                                    sleep_fn=lambda s: None,
+                                    respect_pacing=False,
+                                )
+                                summary, _ = safety.scan_output(summary, secrets=cfg.secrets)
+                                ans = summary if summary.strip() and parse_tool_line(summary) is None else result
+                            except ModelError:
+                                ans = result
                 except ModelError as e:
                     ans = (
                         f"### Grounded Offline Study Summary\n\n"
