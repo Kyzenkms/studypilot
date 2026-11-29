@@ -8,6 +8,8 @@ Built for the **Agentware Hackathon** (27–30 Nov 2026). Pure Python 3.11+ with
 
 **Watch:** [Studio demo — 60 seconds](demo/studypilot-gui-demo.mp4) · [CLI demo](demo/studypilot-cli-demo.mp4)
 
+**Instructions:** the complete setup and run guide is [INSTRUCTIONS.md](INSTRUCTIONS.md).
+
 ## The one job
 
 Notes in → a revision plan + study packs out. That's the whole product — the Studio, chat, MCP server and exports below are surfaces on that single loop, not separate features.
