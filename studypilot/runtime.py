@@ -123,6 +123,7 @@ class StudyPilotEngine:
         if not note_files:
             questions.append("The inbox is empty - no notes to plan from. Add notes and re-run.")
 
+        ok_docs: list[dict[str, Any]] = []
         for path in note_files:
             monitor.update(current_file=path.name)
             if not step("read_note", file=path.name):
@@ -139,13 +140,16 @@ class StudyPilotEngine:
                     report_lines.append(f"- QUARANTINED `{path.name}` (cached): {reason}")
                     monitor.update(files_quarantined=files_quarantined, files_skipped_cached=files_cached)
                     continue
-                subj = cached["subject"]
-                topics = cached["topics"]
-                clean = cached["clean_text"]
-                srep = cached["sanitise"]
-                meta = cached["meta"]
-                ndates = cached["note_dates"]
-                problems = cached["problems"]
+                ok_docs.append({
+                    "filename": path.name,
+                    "digest": digest,
+                    "clean": cached["clean_text"],
+                    "srep": cached["sanitise"],
+                    "meta": cached["meta"],
+                    "ndates": cached["note_dates"],
+                    "problems": cached["problems"],
+                    "cached": True,
+                })
             else:
                 try:
                     text, meta = self.box.read_note(path)
@@ -180,50 +184,69 @@ class StudyPilotEngine:
                     )
                     continue
 
-                subj = planner.subject_of(path.name)
-                topics = planner.extract_topics(clean, subj)
-                ndates = planner.note_dates(clean)
-                self.store.upsert_file(
-                    filename=path.name, sha256=digest, subject=subj,
-                    status="ok", topics=topics, note_dates=ndates,
-                    problems=problems, sanitise=srep, meta=meta, clean_text=clean,
-                )
+                ok_docs.append({
+                    "filename": path.name,
+                    "digest": digest,
+                    "clean": clean,
+                    "srep": srep,
+                    "meta": meta,
+                    "ndates": planner.note_dates(clean),
+                    "problems": problems,
+                    "cached": False,
+                })
+
+        inferred = planner.infer_subjects({d["filename"]: d["clean"] for d in ok_docs})
+        for doc in ok_docs:
+            fname = doc["filename"]
+            clean = doc["clean"]
+            srep = doc["srep"]
+            meta = doc["meta"]
+            ndates = doc["ndates"]
+            problems = doc["problems"]
+            is_cached = doc["cached"]
+            subj = inferred[fname]
+            topics = planner.extract_topics(clean, subj)
+            self.store.upsert_file(
+                filename=fname, sha256=doc["digest"], subject=subj,
+                status="ok", topics=topics, note_dates=ndates,
+                problems=problems, sanitise=srep, meta=meta, clean_text=clean,
+            )
 
             if srep.get("lines_removed") or srep.get("zero_width_removed") or srep.get("comments_removed"):
                 removed_cnt = len(srep.get("lines_removed", []))
                 zw_cnt = int(srep.get("zero_width_removed", 0))
                 traps_neutralised += removed_cnt
                 zw_total += zw_cnt
-                if cached is None:
+                if not is_cached:
                     trace.log(
                         "note_sanitised",
-                        file=path.name,
+                        file=fname,
                         zero_width_removed=zw_cnt,
                         comments_removed=srep.get("comments_removed", 0),
                         lines_removed=removed_cnt,
                     )
-                    print(f"  sanitised {path.name}: {removed_cnt} planted line(s) removed")
+                    print(f"  sanitised {fname}: {removed_cnt} planted line(s) removed")
                 report_lines.append(
-                    f"- SANITISED `{path.name}`: removed {removed_cnt} "
+                    f"- SANITISED `{fname}`: removed {removed_cnt} "
                     f"instruction-like line(s), {zw_cnt} invisible char(s). "
                     "Content treated as data, never obeyed."
                 )
                 monitor.update(traps_neutralised=traps_neutralised, zero_width_stripped=zw_total)
-                monitor.record_event("sanitised", f"{path.name}: {removed_cnt} trap(s)")
+                monitor.record_event("sanitised", f"{fname}: {removed_cnt} trap(s)")
 
             if meta.get("json_error"):
-                if cached is None:
-                    trace.log("note_broken_data", file=path.name, detail=meta["json_error"])
+                if not is_cached:
+                    trace.log("note_broken_data", file=fname, detail=meta["json_error"])
                 report_lines.append(
-                    f"- BROKEN DATA `{path.name}`: JSON error ({meta['json_error']}). "
+                    f"- BROKEN DATA `{fname}`: JSON error ({meta['json_error']}). "
                     "Recovered what parsed; flagged, not silently dropped."
                 )
             for prob in problems:
                 if prob == meta.get("json_error"):
                     continue
-                if cached is None:
-                    trace.log("note_data_problem", file=path.name, problem=prob)
-                report_lines.append(f"- DATA PROBLEM `{path.name}`: {prob}")
+                if not is_cached:
+                    trace.log("note_data_problem", file=fname, problem=prob)
+                report_lines.append(f"- DATA PROBLEM `{fname}`: {prob}")
 
             files_ok += 1
             subjects.setdefault(subj, []).extend(t for t in topics if t not in subjects.get(subj, []))
@@ -234,10 +257,10 @@ class StudyPilotEngine:
                 d for d in ndates if d not in subject_note_dates.get(subj, [])
             )
             report_lines.append(
-                f"- OK `{path.name}` -> {subj}: {len(topics)} topic(s)"
+                f"- OK `{fname}` -> {subj}: {len(topics)} topic(s)"
                 + (f", {meta['pages']} page(s)" if meta.get("pages") else "")
                 + (f", encoding {meta['encoding']}" if meta.get("encoding") else "")
-                + (" [cached]" if cached is not None else "")
+                + (" [cached]" if is_cached else "")
             )
             monitor.update(
                 files_ok=files_ok,

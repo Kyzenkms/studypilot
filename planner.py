@@ -40,11 +40,83 @@ def extract_topics(text: str, fallback_name: str) -> list[str]:
     return topics
 
 
+def _format_subject(raw: str) -> str:
+    clean = re.sub(r"\s+", " ", raw).strip()
+    if not clean:
+        return "General"
+    return clean.upper() if len(clean) <= 5 else clean.title()
+
+
 def subject_of(filename: str) -> str:
-    name = re.sub(r"[-_]+", " ", filename.rsplit(".", 1)[0]).strip()
-    name = re.sub(r"(?i)\bcae\s*\d\b", "", name).strip()
-    name = re.sub(r"(?i)\bnotes?\b", "", name).strip()
-    return name.upper() if len(name) <= 5 else name.title()
+    """Derive a normalized subject name from a filename, stripping unit/chapter/date noise."""
+    stem = re.sub(r"[-_]+", " ", filename.rsplit(".", 1)[0]).strip()
+    cleaned = re.sub(r"(?i)\bcae\s*\d+\b", "", stem)
+    cleaned = re.sub(r"(?i)\b(?:unit|chapter|ch|part|week|lecture|module|lec)\s*\d+\b", "", cleaned)
+    cleaned = re.sub(r"\b\d{4}-\d{2}-\d{2}\b", "", cleaned)
+    cleaned = re.sub(r"(?i)\b(?:study\s+)?notes?\b", "", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" -–—")
+    return _format_subject(cleaned or stem)
+
+
+def infer_subjects(docs: dict[str, str]) -> dict[str, str]:
+    """Resolve canonical subject per file using filename normalization + content headers/aliases.
+
+    Groups multi-file units (e.g. biology-unit1.md + biology-unit2.md) AND notes that
+    declare a known subject or course title inside their opening lines (e.g. 'Subject: EP'
+    or 'notes — Engineering Physics') under one clean canonical subject without hardcoding.
+    """
+    bases = {fn: subject_of(fn) for fn in docs}
+    aliases: dict[str, str] = {sub.upper(): sub for sub in bases.values()}
+    _skip_init = {"of", "for", "and", "the", "in", "to", "a", "an", "with", "on"}
+
+    # Pass 1: discover full-title aliases (e.g. "Engineering Physics (EP)" -> "EP")
+    for fn, text in docs.items():
+        canon = bases[fn]
+        head_lines = [re.sub(r"[#>*`]+", " ", ln).strip() for ln in text.splitlines()[:10] if ln.strip()]
+        for ln in head_lines[:5]:
+            m_paren = re.search(r"([A-Za-z][A-Za-z\s&]{3,50})\s*\(([A-Za-z0-9]{2,8})\)", ln)
+            if m_paren and m_paren.group(2).upper() == canon.upper():
+                aliases[m_paren.group(1).strip().upper()] = canon
+                aliases[m_paren.group(0).strip().upper()] = canon
+            m_dash = re.search(r"^([A-Za-z0-9]{2,8})\s*[—–\-:]+\s*([A-Za-z][A-Za-z\s&]{3,55}?)(?:\s*\(|$)", ln)
+            if m_dash and m_dash.group(1).upper() == canon.upper():
+                aliases[m_dash.group(2).strip().upper()] = canon
+            words = [w for w in re.findall(r"[A-Za-z]+", ln.split("—")[0].split("(")[0]) if w.lower() not in _skip_init]
+            if len(words) >= 2:
+                acro = "".join(w[0].upper() for w in words)
+                if acro == canon.upper():
+                    aliases[" ".join(words).upper()] = canon
+
+    # Pass 2: check opening lines of each file for explicit Subject/Course or alias references
+    resolved: dict[str, str] = {}
+    for fn, text in docs.items():
+        canon = bases[fn]
+        lines = [re.sub(r"[#>*`]+", " ", ln).strip() for ln in text.splitlines()[:12] if ln.strip()]
+        matched: str | None = None
+        for ln in lines:
+            m_exp = re.match(r"^(?:subject|course|module)\s*[:\-—]+\s*([^,\n;|]+)", ln, re.IGNORECASE)
+            if m_exp:
+                cand = re.sub(r"\s+", " ", m_exp.group(1)).strip(" :-–—")
+                m_ac = re.search(r"\(([A-Za-z0-9]{2,8})\)", cand)
+                if m_ac and m_ac.group(1).upper() in aliases:
+                    matched = aliases[m_ac.group(1).upper()]
+                elif cand.upper() in aliases:
+                    matched = aliases[cand.upper()]
+                else:
+                    matched = _format_subject(cand)
+                break
+            m_notes = re.search(r"(?:revision|study|class|lecture)?\s*notes?\s*[—–\-:]+\s*([^,\n;|]+)", ln, re.IGNORECASE)
+            if m_notes:
+                cand = re.sub(r"\s+", " ", m_notes.group(1)).strip(" :-–—")
+                if cand.upper() in aliases:
+                    matched = aliases[cand.upper()]
+                    break
+                cand_fmt = _format_subject(cand)
+                if cand_fmt.upper() in aliases:
+                    matched = aliases[cand_fmt.upper()]
+                    break
+        resolved[fn] = matched or canon
+    return resolved
 
 
 def note_dates(text: str) -> list[str]:

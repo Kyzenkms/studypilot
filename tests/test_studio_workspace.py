@@ -77,6 +77,22 @@ class TestWorkspaceAndContextManagement(unittest.TestCase):
         self.assertEqual(len(msgs), 2)
         self.assertIn("Photosynthesis", [s["section"] for s in msgs[1]["sources"]])
 
+    def test_smart_subject_inference_merges_units_and_content_aliases(self):
+        import planner
+        docs = {
+            "biology-unit1.md": "# Cell Structure\nMitochondria produce ATP.",
+            "biology-unit2.md": "# Mitosis\nProphase, metaphase, anaphase, telophase.",
+            "ep-cae1.md": "# Engineering Physics (EP) — Notes\nLasers use population inversion.",
+            "scan-extra.txt": "My revision notes — Engineering Physics, Unit 2: Semiconductor Laser\nP-N junction.",
+            "quiz-sheet.txt": "Subject: Biology\nDNA replication uses helicase.",
+        }
+        inferred = planner.infer_subjects(docs)
+        self.assertEqual(inferred["biology-unit1.md"], "Biology")
+        self.assertEqual(inferred["biology-unit2.md"], "Biology")
+        self.assertEqual(inferred["quiz-sheet.txt"], "Biology")
+        self.assertEqual(inferred["ep-cae1.md"], "EP")
+        self.assertEqual(inferred["scan-extra.txt"], "EP")
+
 
 if __name__ == "__main__":
     unittest.main()
