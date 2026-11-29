@@ -108,6 +108,20 @@ class StudyStore:
                     key TEXT PRIMARY KEY,
                     value TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS study_flags (
+                    item_key TEXT PRIMARY KEY,
+                    subject TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    note TEXT DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS study_sessions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    subject TEXT NOT NULL,
+                    minutes INTEGER NOT NULL,
+                    created_at TEXT NOT NULL
+                );
                 """
             )
             cols = {r["name"] for r in conn.execute("PRAGMA table_info(quiz_attempts)").fetchall()}
@@ -492,3 +506,69 @@ class StudyStore:
         with self._connect() as conn:
             rows = conn.execute("SELECT key, value FROM workspace_settings").fetchall()
         return {r["key"]: r["value"] for r in rows}
+
+    # ---- marked for study ("need help") & focus timer sessions -----------
+    def toggle_study_flag(
+        self,
+        item_key: str,
+        subject: str,
+        kind: str,
+        title: str,
+        flagged: bool | None = None,
+        note: str = "",
+    ) -> dict[str, Any]:
+        now = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        with self._connect() as conn:
+            exists = conn.execute(
+                "SELECT 1 FROM study_flags WHERE item_key = ?", (item_key,)
+            ).fetchone()
+            want_on = (not bool(exists)) if flagged is None else bool(flagged)
+            if want_on:
+                conn.execute(
+                    """
+                    INSERT INTO study_flags (item_key, subject, kind, title, note, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(item_key) DO UPDATE SET
+                        subject=excluded.subject, kind=excluded.kind,
+                        title=excluded.title, note=excluded.note
+                    """,
+                    (item_key, subject, kind, title[:300], note[:300], now),
+                )
+            else:
+                conn.execute("DELETE FROM study_flags WHERE item_key = ?", (item_key,))
+        return {"item_key": item_key, "flagged": want_on, "flags": self.list_study_flags()}
+
+    def list_study_flags(self, subject: str | None = None) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            if subject:
+                rows = conn.execute(
+                    "SELECT * FROM study_flags WHERE UPPER(subject) = UPPER(?) ORDER BY created_at DESC",
+                    (subject,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM study_flags ORDER BY created_at DESC"
+                ).fetchall()
+        return [dict(r) for r in rows]
+
+    def record_study_session(self, subject: str, minutes: int) -> dict[str, Any]:
+        mins = max(1, min(360, int(minutes)))
+        now = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO study_sessions (subject, minutes, created_at) VALUES (?, ?, ?)",
+                (subject or "General", mins, now),
+            )
+        return self.study_session_summary()
+
+    def study_session_summary(self) -> dict[str, Any]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT subject, SUM(minutes) AS mins, COUNT(*) AS cnt FROM study_sessions GROUP BY subject"
+            ).fetchall()
+        by_subj = {r["subject"]: {"minutes": int(r["mins"] or 0), "sessions": int(r["cnt"] or 0)} for r in rows}
+        return {
+            "total_minutes": sum(v["minutes"] for v in by_subj.values()),
+            "sessions_count": sum(v["sessions"] for v in by_subj.values()),
+            "by_subject": by_subj,
+        }

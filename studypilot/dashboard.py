@@ -241,6 +241,8 @@ def serve_dashboard(cfg: RunConfig) -> int:
                     "progress": prog,
                     "mastery": store.list_mastery(),
                     "quiz_summary": store.quiz_summary(),
+                    "study_sessions": store.study_session_summary(),
+                    "flags": store.list_study_flags(),
                 })
                 return
 
@@ -248,11 +250,12 @@ def serve_dashboard(cfg: RunConfig) -> int:
                 packs_dir = output / "packs"
                 files = sorted(packs_dir.glob("*.md"), reverse=True) if packs_dir.is_dir() else []
                 if not files:
-                    self._json(200, {"file": None, "subjects": []})
+                    self._json(200, {"file": None, "subjects": [], "flags": store.list_study_flags()})
                     return
                 parsed = packs.parse_pack_markdown(files[0].read_text(encoding="utf-8"))
                 parsed["file"] = files[0].name
                 parsed["subject_status"] = store.pack_subject_status(files[0].name)
+                parsed["flags"] = store.list_study_flags()
                 self._json(200, parsed)
                 return
 
@@ -471,6 +474,11 @@ def serve_dashboard(cfg: RunConfig) -> int:
                 det = retrieve_detailed(all_notes, question, char_budget=budget) if all_notes else {
                     "context": "(No files uploaded yet.)", "chunks": [], "used_chars": 0, "budget_chars": budget
                 }
+                flags = store.list_study_flags(subject=subj_filter)
+                flags_banner = ""
+                if flags:
+                    lines_f = "\n".join(f"- [{f['subject']} · {f['kind']}] {f['title']}" for f in flags[:10])
+                    flags_banner = f"\n\n[STUDENT MARKED FOR STUDY / NEED HELP]:\n{lines_f}\n"
                 hist_msgs = store.get_chat_messages(sid, limit=12)[:-1]
                 hist_txt = "\n".join(f"{m['role'].upper()}: {m['content'][:400]}" for m in hist_msgs[-6:]) or "(none)"
                 tmpl = _CHAT_STRICT_PROMPT if mode == "strict" else _CHAT_HYBRID_PROMPT
@@ -479,7 +487,7 @@ def serve_dashboard(cfg: RunConfig) -> int:
                     ans = box.call_model(
                         tmpl.format(
                             question=question,
-                            context=det["context"],
+                            context=det["context"] + flags_banner,
                             history=hist_txt,
                             nonce=nonce,
                         ),
@@ -574,6 +582,12 @@ def serve_dashboard(cfg: RunConfig) -> int:
                     else:
                         pending.append(sname)
 
+                flagged_items = store.list_study_flags()
+                for fl in flagged_items:
+                    missed_lines.append(f"[MARKED NEED HELP - {fl['subject']}] {fl['title']}")
+                    if fl["subject"] not in pending and fl["subject"] not in weak:
+                        weak.append(fl["subject"])
+
                 focus_subjects = pending + [w for w in weak if w not in pending]
                 notes_pieces = [store.get_all_clean_notes(subject=s) for s in focus_subjects]
                 notes_text = "\n\n".join(p for p in notes_pieces if p) or store.get_all_clean_notes()
@@ -614,8 +628,61 @@ def serve_dashboard(cfg: RunConfig) -> int:
                     "submitted": submitted,
                     "pending": pending,
                     "weak": weak,
+                    "flagged_count": len(flagged_items),
                     "catchup_md": catchup_md,
                 })
+                return
+
+            if path == "/api/study/flag":
+                item_key = str(data.get("item_key") or "").strip()
+                subject = str(data.get("subject") or "General").strip()
+                kind = str(data.get("kind") or "question").strip()
+                title = str(data.get("title") or "").strip()
+                if not item_key or not title:
+                    self._json(400, {"error": "item_key and title required"})
+                    return
+                res = store.toggle_study_flag(
+                    item_key=item_key,
+                    subject=subject,
+                    kind=kind,
+                    title=title,
+                    flagged=data.get("flagged"),
+                    note=str(data.get("note") or ""),
+                )
+                Trace(output / "trace.jsonl", secrets=cfg.secrets).log(
+                    "study_flag", item_key=item_key, subject=subject, flagged=res["flagged"],
+                )
+                self._json(200, {"ok": True, **res})
+                return
+
+            if path == "/api/study/session":
+                subject = str(data.get("subject") or "General").strip()
+                try:
+                    minutes = max(1, min(360, int(data.get("minutes") or 25)))
+                except (TypeError, ValueError):
+                    minutes = 25
+                summary = store.record_study_session(subject, minutes)
+                Trace(output / "trace.jsonl", secrets=cfg.secrets).log(
+                    "study_session", subject=subject, minutes=minutes,
+                )
+                self._json(200, {"ok": True, "study_sessions": summary})
+                return
+
+            if path == "/api/mastery/review":
+                subject = str(data.get("subject") or "").strip()
+                topic = str(data.get("topic") or "").strip()
+                try:
+                    quality = max(0, min(5, int(data.get("quality") if data.get("quality") is not None else 4)))
+                except (TypeError, ValueError):
+                    quality = 4
+                if not subject or not topic:
+                    self._json(400, {"error": "subject and topic required"})
+                    return
+                updated = store.record_review(subject, topic, quality=quality)
+                Trace(output / "trace.jsonl", secrets=cfg.secrets).log(
+                    "mastery_review", subject=subject, topic=topic, quality=quality, interval=updated["interval_days"],
+                )
+                self._json(200, {"ok": True, "item": updated, "mastery": store.list_mastery()})
                 return
 
             self._json(404, {"error": "not found"})

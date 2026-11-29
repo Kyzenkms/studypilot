@@ -172,6 +172,51 @@ class TestWorkspaceAndContextManagement(unittest.TestCase):
                 urllib.request.urlopen(base + bad, timeout=5)
             self.assertIn(ctx.exception.code, (403, 404))
 
+        # Test study flags ("mark question for study"), focus timer session, and review rhythm rating
+        f_req = urllib.request.Request(
+            base + "/api/study/flag",
+            data=json.dumps({"item_key": "q:EP:0", "subject": "EP", "kind": "question", "title": "Laser emission mechanism"}).encode(),
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(f_req, timeout=5) as fr:
+            f_res = json.loads(fr.read().decode())
+        self.assertTrue(f_res["flagged"])
+        self.assertEqual(len(f_res["flags"]), 1)
+
+        with patch.object(Toolbox, "call_model", return_value="Coached on EP marked question") as m_call:
+            c_req2 = urllib.request.Request(
+                base + "/api/quiz/catchup",
+                data=json.dumps({"file": "2026-11-29.md"}).encode(),
+                method="POST",
+                headers={"Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(c_req2, timeout=5) as cr2:
+                c_res2 = json.loads(cr2.read().decode())
+        self.assertEqual(c_res2["flagged_count"], 1)
+        self.assertIn("MARKED NEED HELP - EP", m_call.call_args[0][0])
+
+        s_req = urllib.request.Request(
+            base + "/api/study/session",
+            data=json.dumps({"subject": "EP", "minutes": 25}).encode(),
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(s_req, timeout=5) as sr:
+            s_res = json.loads(sr.read().decode())
+        self.assertEqual(s_res["study_sessions"]["total_minutes"], 25)
+
+        m_req = urllib.request.Request(
+            base + "/api/mastery/review",
+            data=json.dumps({"subject": "EP", "topic": "Stimulated emission", "quality": 5}).encode(),
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(m_req, timeout=5) as mr:
+            m_res = json.loads(mr.read().decode())
+        self.assertTrue(m_res["ok"])
+        self.assertGreaterEqual(m_res["item"]["interval_days"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
