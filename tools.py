@@ -273,8 +273,15 @@ class Toolbox:
             raise NoteError(f"refused: write outside the output folder ({name})")
         target.parent.mkdir(parents=True, exist_ok=True)
         tmp = target.with_suffix(target.suffix + ".tmp")
-        tmp.write_text(content, encoding="utf-8")
-        os.replace(tmp, target)
+        for attempt in range(8):
+            try:
+                tmp.write_text(content, encoding="utf-8")
+                os.replace(tmp, target)
+                return target
+            except PermissionError:
+                if attempt == 7:
+                    raise
+                time.sleep(0.02 * (attempt + 1))
         return target
 
     def save_inbox_file(self, filename: str, raw: bytes) -> Path:

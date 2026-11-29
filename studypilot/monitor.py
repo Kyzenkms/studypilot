@@ -122,5 +122,13 @@ class LiveMonitor:
 
     def _flush(self) -> None:
         tmp = self.status_path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(self.state, indent=2), encoding="utf-8")
-        os.replace(tmp, self.status_path)
+        payload = json.dumps(self.state, indent=2)
+        for attempt in range(8):
+            try:
+                tmp.write_text(payload, encoding="utf-8")
+                os.replace(tmp, self.status_path)
+                return
+            except PermissionError:
+                if attempt == 7:
+                    return
+                time.sleep(0.02 * (attempt + 1))
