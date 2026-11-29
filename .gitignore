@@ -235,3 +235,4 @@ output/*
 !output/.gitkeep
 demo-run/
 demo-live-out/
+.studypilot/

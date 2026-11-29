@@ -465,7 +465,8 @@ class StudyPilotEngine:
 
         pack_note = ""
         if plan and plan[0]["kind"] == "study" and not self.cfg.no_pack:
-            if os.environ.get("GEMINI_API_KEY") or os.environ.get("MODEL_API_KEY"):
+            is_replay = self.cfg.replay or (os.environ.get("STUDYPILOT_MODE", "").strip().lower() == "replay")
+            if is_replay or os.environ.get("GEMINI_API_KEY") or os.environ.get("MODEL_API_KEY"):
                 if not step("pack_generate", date=plan[0]["date"]):
                     return finish(3, "killed", {})
                 pack_md, stats = packs.build_pack(

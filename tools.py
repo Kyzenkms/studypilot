@@ -322,7 +322,9 @@ class Toolbox:
         sleep_fn: Callable[[float], None] | None = None,
         respect_pacing: bool = True,
     ) -> str:
-        """One model call with interruptible pacing, model fallback, and clear errors."""
+        """One model call with offline replay fixture mode, interruptible pacing, and fallback."""
+        if os.environ.get("STUDYPILOT_MODE", "").strip().lower() == "replay":
+            return self._call_replay_fixture(prompt)
         sleeper = sleep_fn or time.sleep
         if respect_pacing:
             gap = float(os.environ.get("MODEL_MIN_INTERVAL", "13"))
@@ -335,6 +337,46 @@ class Toolbox:
             return self._call_gemini(prompt, max_tokens, sleeper)
         finally:
             Toolbox._last_call = time.monotonic()
+
+    @staticmethod
+    def _call_replay_fixture(prompt: str) -> str:
+        """Serve deterministic recorded model output for zero-key judge/demo runs."""
+        fix_path = Path("traces/llm-fixtures/replay.json")
+        if fix_path.exists():
+            try:
+                data = json.loads(fix_path.read_text(encoding="utf-8"))
+                m_subj = re.search(r"Today's topics for ([^\n:]+):", prompt)
+                if m_subj:
+                    subj = m_subj.group(1).strip().upper()
+                    packs_map = data.get("packs") or {}
+                    if subj in packs_map:
+                        return str(packs_map[subj])
+                if "Catch-Up Briefing" in prompt and data.get("catchup"):
+                    return str(data["catchup"])
+                if "User question:" in prompt and data.get("chat"):
+                    return str(data["chat"])
+            except Exception:
+                pass
+        # Deterministic fallback if testing custom/unknown subjects in replay mode
+        m_subj = re.search(r"Today's topics for ([^\n:]+):", prompt)
+        subj_label = m_subj.group(1).strip() if m_subj else "Study"
+        m_notes = re.search(
+            r"<<<UNTRUSTED_STUDY_DATA_[^>]+_START>>>\s*(.*?)\s*<<<UNTRUSTED_STUDY_DATA_[^>]+_END>>>",
+            prompt,
+            re.S,
+        )
+        raw_ctx = m_notes.group(1).strip() if m_notes else prompt
+        lines = [ln.strip("-*# ") for ln in raw_ctx.splitlines() if len(ln.strip()) > 12][:4]
+        cards = "\n".join(
+            f"**Q:** What key point is covered under {subj_label} ({i + 1})?\n**A:** {ln[:180]}"
+            for i, ln in enumerate(lines or [f"Review {subj_label} core notes directly."])
+        )
+        quiz_ans = (lines[0][:90] if lines else f"Core concepts of {subj_label}")
+        return (
+            f"## Flashcards\n{cards}\n\n"
+            f"## Quiz\n1. Which concept appears directly in your {subj_label} notes?\n"
+            f"A) {quiz_ans}\nB) Unrelated placeholder\nC) Off-topic heuristic\nD) Empty entry\n[answer: A]"
+        )
 
     def _call_openai_compatible(
         self, prompt: str, max_tokens: int, sleep_fn: Callable[[float], None]

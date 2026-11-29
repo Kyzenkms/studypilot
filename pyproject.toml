@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "studypilot"
+version = "1.0.0"
+description = "Sandboxed autonomous study & revision agent with adaptive SM-2 planning, grounded RAG packs, kill switch, and cryptographic audit verification."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+    "pymupdf>=1.24.0",
+]
+
+[project.scripts]
+studypilot = "agent:main"
+
+[tool.setuptools]
+py-modules = ["agent", "safety", "tools", "planner", "packs", "trace"]
+packages = ["studypilot"]

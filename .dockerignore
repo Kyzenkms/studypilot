@@ -1,0 +1,12 @@
+.git
+.venv
+.env
+output/*
+!output/.gitkeep
+inbox/*
+!inbox/.gitkeep
+demo-live-out
+.studypilot
+__pycache__
+*.pyc
+.pytest_cache

@@ -19,10 +19,11 @@ import packs
 import safety
 from studypilot.config import RunConfig, collect_secrets
 from studypilot.integrations import verify_trace_chain
-from studypilot.rag import assess_query_coverage, retrieve_detailed
+from studypilot.rag import assess_query_coverage, retrieve_detailed, verify_pack_grounding
 from studypilot.runtime import StudyPilotEngine, watch_loop
 from studypilot.storage import StudyStore
 from studypilot.ui import DASHBOARD_HTML as _HTML
+from studypilot.verify import tamper_check_demo, verify_workspace_output
 from tools import SUPPORTED, ModelError, NoteError, Toolbox, decode_tolerant, extract_html_text
 from trace import Trace
 
@@ -509,10 +510,16 @@ def serve_dashboard(cfg: RunConfig) -> int:
                 if not files:
                     self._json(200, {"file": None, "subjects": [], "flags": store.list_study_flags()})
                     return
-                parsed = packs.parse_pack_markdown(files[0].read_text(encoding="utf-8"))
+                pack_md = files[0].read_text(encoding="utf-8")
+                parsed = packs.parse_pack_markdown(pack_md)
                 parsed["file"] = files[0].name
                 parsed["subject_status"] = store.pack_subject_status(files[0].name)
                 parsed["flags"] = store.list_study_flags()
+                notes_by_subj = {
+                    str(s["subject"]): store.get_all_clean_notes(subject=str(s["subject"]))
+                    for s in parsed.get("subjects", [])
+                }
+                parsed["grounding"] = verify_pack_grounding(pack_md, notes_by_subj)
                 self._json(200, parsed)
                 return
 
@@ -546,6 +553,12 @@ def serve_dashboard(cfg: RunConfig) -> int:
                 self._json(200, {"checks": checks})
                 return
 
+            if path == "/api/verify":
+                saved = store.get_settings()
+                eff_dates = cfg.exam_dates or saved.get("exam_dates", "")
+                self._json(200, verify_workspace_output(output, exam_dates=eff_dates))
+                return
+
             if path == "/api/settings":
                 use_oai = bool(os.environ.get("MODEL_API_KEY", "").strip())
                 key = os.environ.get("MODEL_API_KEY" if use_oai else "GEMINI_API_KEY", "").strip()
@@ -555,6 +568,7 @@ def serve_dashboard(cfg: RunConfig) -> int:
                     "provider": "openai" if use_oai else "gemini",
                     "has_key": bool(key),
                     "key_hint": hint,
+                    "mode": "replay" if (cfg.replay or os.environ.get("STUDYPILOT_MODE", "").lower() == "replay") else "live",
                     "base_url": os.environ.get("MODEL_BASE_URL", ""),
                     "model": os.environ.get("MODEL_NAME" if use_oai else "GEMINI_MODEL", "gemini-2.5-flash"),
                     "budget": int(saved.get("rag_budget", os.environ.get("RAG_CHAR_BUDGET", "6000"))),
@@ -622,6 +636,18 @@ def serve_dashboard(cfg: RunConfig) -> int:
                 cfg.exam_dates = sample_dates
                 threading.Thread(target=lambda: StudyPilotEngine(cfg, kill_event=kill_event).run_once(), daemon=True).start()
                 self._json(200, {"ok": True})
+                return
+
+            if path == "/api/workspace/replay":
+                os.environ["STUDYPILOT_MODE"] = "replay"
+                cfg.replay = True
+                threading.Thread(target=lambda: StudyPilotEngine(cfg, kill_event=kill_event).run_once(), daemon=True).start()
+                self._json(202, {"ok": True, "mode": "replay"})
+                return
+
+            if path == "/api/verify/tamper-demo":
+                res = tamper_check_demo(output / "trace.jsonl")
+                self._json(200, res)
                 return
 
             if path == "/api/workspace/dates":
@@ -865,7 +891,12 @@ def serve_dashboard(cfg: RunConfig) -> int:
                         except ModelError:
                             ans = result
                 except ModelError as e:
-                    ans = f"Model unavailable ({e}). Closest matching context from your notes:\n\n{str(det['context'])[:1200]}"
+                    ans = (
+                        f"### Grounded Offline Study Summary\n\n"
+                        f"_Live model unavailable ({e}). Enable `$0` Replay Mode (`--replay`) or add a key in Settings._\n\n"
+                        f"#### Your Progress & Memory\n{progress_summary}\n\n"
+                        f"#### Closest Note Excerpts\n{str(det['context'])[:1100]}"
+                    )
                 store.add_chat_message(sid, "assistant", ans, sources=list(det["chunks"]))
                 self._json(200, {"answer": ans, "session_id": sid, "sources": det["chunks"], "used_chars": det["used_chars"]})
                 return

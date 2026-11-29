@@ -16,6 +16,7 @@ Safety, by construction:
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -23,6 +24,7 @@ from studypilot.compliance import run_compliance_check
 from studypilot.config import RunConfig, collect_secrets, load_dotenv
 from studypilot.dashboard import serve_dashboard
 from studypilot.runtime import StudyPilotEngine, watch_loop
+from studypilot.verify import run_judge_challenge, verify_workspace_output
 
 MAX_STEPS_DEFAULT = 200
 
@@ -56,11 +58,28 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--port", type=int, default=8765, help="dashboard port (default: 8765)")
     ap.add_argument("--force", action="store_true", help="ignore incremental SHA-256 cache")
     ap.add_argument("--no-pack", action="store_true", help="skip LLM pack generation")
+    ap.add_argument("--replay", action="store_true", help="run in $0 offline replay mode using recorded fixtures")
+    ap.add_argument("--verify", nargs="?", const="output", metavar="DIR", help="independently verify output/ invariants & trace hash-chain")
+    ap.add_argument("--challenge", action="store_true", help="run $0 end-to-end judge proof challenge with trap + tamper checks")
+    ap.add_argument("--proof-dir", default=".studypilot/judge-proof", help="workspace directory for --challenge")
     ap.add_argument("--check", action="store_true", help="run Agentware submission compliance audit")
     args = ap.parse_args(argv)
 
     if args.check:
         return run_compliance_check(Path("."))
+
+    if args.verify:
+        res = verify_workspace_output(Path(args.verify), exam_dates=args.exam_dates)
+        print(f"StudyPilot Independent Verifier: {res['verdict']}")
+        for c in res["checks"]:
+            print(f"  [{'PASS' if c['ok'] else 'FAIL'}] {c['name']}: {c['detail']}")
+        return 0 if res["ok"] else 1
+
+    if args.challenge:
+        return run_judge_challenge(Path(args.proof_dir))
+
+    if args.replay:
+        os.environ["STUDYPILOT_MODE"] = "replay"
 
     load_dotenv()
     cfg = RunConfig(
@@ -78,6 +97,7 @@ def main(argv: list[str] | None = None) -> int:
         port=args.port,
         force=args.force,
         no_pack=args.no_pack,
+        replay=args.replay or (os.environ.get("STUDYPILOT_MODE", "").strip().lower() == "replay"),
         secrets=collect_secrets(),
     )
 

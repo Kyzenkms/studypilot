@@ -500,7 +500,10 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
             <div class="card-surface">
               <div class="section-head">
                 <h2><span class="ico" style="-webkit-mask-image:url('/assets/icons/ui-folder-sync.svg');mask-image:url('/assets/icons/ui-folder-sync.svg');color:var(--teal)"></span>Sandboxed Inbox</h2>
-                <button class="btn-secondary btn-sm" onclick="loadSample()">Load Sample Kit</button>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button class="btn-secondary btn-sm" onclick="loadSample()">Load Sample Kit</button>
+                  <button class="btn-secondary btn-sm" onclick="runReplayDemo()" title="Run full zero-API-key fixture demo">$0 Replay Demo</button>
+                </div>
               </div>
               <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload study files" onclick="document.getElementById('filePicker').click()" onkeydown="if(event.key==='Enter'||event.key===' ')document.getElementById('filePicker').click()">
                 <div class="dz-left">
@@ -690,6 +693,17 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
       <!-- PANEL 5: SAFETY & AUDIT -->
       <section id="safety" class="panel">
+        <div class="card-surface">
+          <div class="section-head">
+            <h2><span class="ico" style="-webkit-mask-image:url('/assets/icons/ui-shield-check.svg');mask-image:url('/assets/icons/ui-shield-check.svg');color:var(--teal)"></span>Independent Runtime Verifier (Live Output Invariants)</h2>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <span id="verifyVerdict" class="tag">Auditing...</span>
+              <button class="btn-secondary btn-sm" onclick="runTamperDemo()">Simulate 1-Byte Tamper</button>
+            </div>
+          </div>
+          <div id="verifyBox" class="feed-list" style="max-height:240px">Running independent verifier...</div>
+          <div id="tamperResult" style="display:none;margin-top:10px;padding:9px 12px;border-radius:8px;background:rgba(0,0,0,0.28);border:1px solid var(--border);font-size:12.5px"></div>
+        </div>
         <div class="cols-even">
           <div class="card-surface">
             <div class="section-head">
@@ -1543,7 +1557,8 @@ function renderPack() {
   const allCards = [];
   shown.forEach(s => (s.flashcards||[]).forEach((c, ci) => allCards.push({subj: s.subject, q: c.q, a: c.a, key: `fc:${s.subject}:${ci}`})));
 
-  let html = `<div class="section-head"><div><h2 style="margin:0"><span class="ico" style="-webkit-mask-image:url('/assets/icons/ui-book-open.svg');mask-image:url('/assets/icons/ui-book-open.svg');color:var(--teal)"></span>Study Studio · ${esc(currentPack.file)}</h2><div style="font-size:12px;color:var(--muted);margin-top:3px">Submitted: <strong class="num" style="color:var(--lime)">${submittedNames.length}/${subs.length}</strong> &middot; Pending: <strong class="num" style="color:var(--amber)">${pendingNames.length}</strong> &middot; Marked for help: <strong class="num" style="color:var(--amber)">${studyFlags.length}</strong></div></div><div style="display:flex;gap:7px;flex-wrap:wrap"><button class="btn-amber btn-sm" onclick="askAiAboutFlags('')"><span class="ico ico-sm" style="-webkit-mask-image:url('/assets/icons/ui-sparkles.svg');mask-image:url('/assets/icons/ui-sparkles.svg')"></span>Ask AI About Marked (${studyFlags.length})</button><button class="btn-primary btn-sm" id="btnCatchup" onclick="runCatchup()">AI Catch-Up Briefing</button></div></div>`;
+  const gInfo = currentPack.grounding ? ` · Grounded ${currentPack.grounding.grounding_pct}%` : '';
+  let html = `<div class="section-head"><div><h2 style="margin:0"><span class="ico" style="-webkit-mask-image:url('/assets/icons/ui-book-open.svg');mask-image:url('/assets/icons/ui-book-open.svg');color:var(--teal)"></span>Study Studio · ${esc(currentPack.file)}</h2><div style="font-size:12px;color:var(--muted);margin-top:3px">Submitted: <strong class="num" style="color:var(--lime)">${submittedNames.length}/${subs.length}</strong> &middot; Pending: <strong class="num" style="color:var(--amber)">${pendingNames.length}</strong> &middot; Marked for help: <strong class="num" style="color:var(--amber)">${studyFlags.length}</strong><span class="num">${esc(gInfo)}</span></div></div><div style="display:flex;gap:7px;flex-wrap:wrap"><button class="btn-amber btn-sm" onclick="askAiAboutFlags('')"><span class="ico ico-sm" style="-webkit-mask-image:url('/assets/icons/ui-sparkles.svg');mask-image:url('/assets/icons/ui-sparkles.svg')"></span>Ask AI About Marked (${studyFlags.length})</button><button class="btn-primary btn-sm" id="btnCatchup" onclick="runCatchup()">AI Catch-Up Briefing</button></div></div>`;
 
   if (currentCatchup) {
     html += `<div style="background:rgba(255,255,255,0.03);border:1px solid var(--border-strong);border-radius:10px;padding:13px 15px;margin-bottom:14px"><div class="section-head" style="margin-bottom:6px"><strong style="color:var(--text);font-size:13.5px">AI Catch-Up Coaching (${esc((currentCatchup.pending||[]).length)} pending · ${esc(currentCatchup.flagged_count || 0)} marked for study)</strong><button class="btn-secondary btn-xs" onclick="currentCatchup=null;renderPack()">Hide</button></div><div class="md-rich" style="max-height:240px;overflow-y:auto">${renderSafeMd(currentCatchup.catchup_md)}</div></div>`;
@@ -1773,7 +1788,10 @@ async function sendChat() {
 }
 
 async function loadCompliance() {
-  const c = await (await fetch('/api/compliance')).json();
+  const [c, v] = await Promise.all([
+    fetch('/api/compliance').then(r => r.json()),
+    fetch('/api/verify').then(r => r.json()),
+  ]);
   const checks = c.checks || [];
   const passCount = checks.filter(x => x.ok).length;
   const sum = document.getElementById('complianceSummary');
@@ -1782,6 +1800,35 @@ async function loadCompliance() {
   document.getElementById('complianceBox').innerHTML = checks.map(x =>
     `<div class="feed-item"><div class="feed-left"><span class="tag ${x.ok?'ok':'kill'}">${x.ok?'PASS':'FAIL'}</span><div><div class="feed-title">${esc(x.name)}</div><div class="feed-sub">${esc(x.detail)}</div></div></div></div>`
   ).join('');
+
+  const vd = document.getElementById('verifyVerdict');
+  if (vd) {
+    vd.className = 'tag ' + (v.ok ? 'ok' : 'kill');
+    vd.textContent = v.verdict || (v.ok ? 'VERIFIED' : 'FAILED');
+  }
+  const vb = document.getElementById('verifyBox');
+  if (vb) {
+    vb.innerHTML = (v.checks || []).map(x =>
+      `<div class="feed-item"><div class="feed-left"><span class="tag ${x.ok?'ok':'kill'}">${x.ok?'PASS':'FAIL'}</span><div><div class="feed-title">${esc(x.name)}</div><div class="feed-sub">${esc(x.detail)}</div></div></div></div>`
+    ).join('');
+  }
+}
+
+async function runTamperDemo() {
+  const r = await (await fetch('/api/verify/tamper-demo', {method:'POST'})).json();
+  const box = document.getElementById('tamperResult');
+  box.style.display = 'block';
+  if (r.ok) {
+    box.innerHTML = `<span class="tag ok" style="margin-right:6px">TAMPER CAUGHT</span> Live trace verified (${esc(r.original_events)} events). Mutating 1 byte in a test copy triggered: <code style="color:var(--red)">${esc(r.tamper_detail)}</code>`;
+  } else {
+    box.innerHTML = `<span class="tag warn">Notice</span> ${esc(r.detail || 'Could not simulate tamper')}`;
+  }
+}
+
+async function runReplayDemo() {
+  toast('Running $0 offline replay fixtures...');
+  await fetch('/api/workspace/replay', {method:'POST'});
+  setTimeout(()=>{refresh(); loadFiles(); loadPack(); loadSettings();}, 1200);
 }
 
 function highlightPreset() {
@@ -1810,8 +1857,13 @@ async function loadSettings() {
     img.style.filter = s.provider === 'gemini' ? '' : 'invert(1)';
   }
   const st = document.getElementById('cfgStatus');
-  st.className = 'tag ' + (s.has_key ? 'ok' : 'warn');
-  st.textContent = s.has_key ? `Key configured (${s.key_hint})` : 'No API key set';
+  if (s.mode === 'replay') {
+    st.className = 'tag run';
+    st.textContent = '$0 Replay Mode';
+  } else {
+    st.className = 'tag ' + (s.has_key ? 'ok' : 'warn');
+    st.textContent = s.has_key ? `Key configured (${s.key_hint})` : 'No API key set';
+  }
   highlightPreset();
 }
 async function saveSettings() {

@@ -15,6 +15,7 @@ import os
 import re
 from collections import Counter
 from dataclasses import dataclass
+from typing import Any
 
 _WORD = re.compile(r"[a-z0-9]{2,}")
 _STOPWORDS = frozenset({
@@ -249,3 +250,48 @@ def extractive_fallback_pack(subject: str, topics: list[str], context: str) -> s
         lines.append(f"**A:** {', '.join(topics)}")
     lines.extend(["", "## Quiz", f"_Review directly from your {subject} notes: {', '.join(topics)}._"])
     return "\n".join(lines)
+
+
+def verify_pack_grounding(pack_md: str, notes_by_subject: dict[str, str]) -> dict[str, Any]:
+    """Verify generated flashcards & MCQs share real content-token overlap with sanitised notes."""
+    import packs as _packs
+
+    parsed = _packs.parse_pack_markdown(pack_md)
+    total_items = 0
+    verified_items = 0
+    per_subject: dict[str, dict[str, Any]] = {}
+
+    for sub in parsed.get("subjects", []):
+        sname = str(sub.get("subject", ""))
+        notes = notes_by_subject.get(sname, "")
+        note_tokens = set(tokenize(notes))
+        items: list[str] = [f"{c.get('q', '')} {c.get('a', '')}" for c in (sub.get("flashcards") or [])]
+        items += [
+            f"{q.get('question', '')} {' '.join((q.get('options') or {}).values())}"
+            for q in (sub.get("quiz") or [])
+        ]
+        sub_tot = len(items)
+        sub_ok = 0
+        for txt in items:
+            toks = set(tokenize(txt))
+            if not toks or not note_tokens:
+                continue
+            overlap = len(toks & note_tokens)
+            # At least 2 shared non-stopword domain terms or 20% overlap confirms note grounding
+            if overlap >= 2 or (overlap / max(1, len(toks))) >= 0.2:
+                sub_ok += 1
+        total_items += sub_tot
+        verified_items += sub_ok
+        per_subject[sname] = {
+            "verified": sub_ok,
+            "total": sub_tot,
+            "pct": round((sub_ok / sub_tot) * 100.0, 1) if sub_tot else 100.0,
+        }
+
+    pct = round((verified_items / total_items) * 100.0, 1) if total_items else 100.0
+    return {
+        "verified_items": verified_items,
+        "total_items": total_items,
+        "grounding_pct": pct,
+        "per_subject": per_subject,
+    }

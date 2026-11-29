@@ -51,6 +51,7 @@ class RunConfig:
     port: int = 8765
     force: bool = False
     no_pack: bool = False
+    replay: bool = False
     daily_cap: int = 8
     secrets: list[str] = field(default_factory=collect_secrets)
 

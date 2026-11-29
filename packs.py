@@ -18,7 +18,7 @@ from typing import Any
 
 import safety
 from studypilot.monitor import KillSwitch, KilledError, LiveMonitor
-from studypilot.rag import extractive_fallback_pack, retrieve_context
+from studypilot.rag import extractive_fallback_pack, retrieve_context, verify_pack_grounding
 from tools import ModelError, Toolbox
 from trace import Trace
 
@@ -151,7 +151,18 @@ def build_pack(
         trace.log("pack_subject_done", subject=subj, topics=len(topics))
         if monitor is not None:
             monitor.record_event("pack_subject_done", f"{subj} ({len(topics)} topics)")
-    return "\n".join(lines), stats
+    full_md = "\n".join(lines)
+    g_rep = verify_pack_grounding(full_md, notes_by_subject)
+    stats["grounding_pct"] = g_rep["grounding_pct"]
+    stats["verified_items"] = g_rep["verified_items"]
+    stats["total_items"] = g_rep["total_items"]
+    trace.log(
+        "pack_grounding_verified",
+        verified_items=g_rep["verified_items"],
+        total_items=g_rep["total_items"],
+        grounding_pct=g_rep["grounding_pct"],
+    )
+    return full_md, stats
 
 
 def parse_pack_markdown(md: str) -> dict[str, Any]:
