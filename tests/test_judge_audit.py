@@ -151,6 +151,29 @@ class TestJudgeAudit(unittest.TestCase):
         _req(base + "/api/clear-stop", "POST", {})
         self.assertFalse((out / "STOP").exists())
 
+    def test_gemini_fallback_on_429_and_clear_http_error_detail(self):
+        from unittest.mock import patch
+        from tools import ModelError
+
+        tmp = Path(tempfile.mkdtemp())
+        inbox = tmp / "inbox"
+        out = tmp / "output"
+        inbox.mkdir()
+        box = Toolbox(inbox, out)
+        tried = []
+
+        def _mock_post(url, body, headers, extract, sleep_fn=None):
+            tried.append(url)
+            if "gemini-2.5-flash:" in url:
+                raise ModelError("HTTP 429 (quota limit: 20 per day)")
+            return "Fallback model succeeded cleanly."
+
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "fake-key", "GEMINI_MODEL": "gemini-2.5-flash"}, clear=False):
+            with patch.object(Toolbox, "_post", side_effect=_mock_post):
+                out_text = box.call_model("hello", max_tokens=2048, respect_pacing=False)
+        self.assertEqual(out_text, "Fallback model succeeded cleanly.")
+        self.assertGreaterEqual(len(tried), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

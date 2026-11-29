@@ -1001,8 +1001,9 @@ def serve_dashboard(cfg: RunConfig) -> int:
                             history=hist_txt,
                             nonce=nonce,
                         ),
-                        max_tokens=1024,
+                        max_tokens=2048,
                         sleep_fn=lambda s: None,
+                        respect_pacing=False,
                     )
                     ans, _ = safety.scan_output(ans, secrets=cfg.secrets)
                 except ModelError as e:

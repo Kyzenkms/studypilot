@@ -313,13 +313,15 @@ class Toolbox:
         prompt: str,
         max_tokens: int = 2048,
         sleep_fn: Callable[[float], None] | None = None,
+        respect_pacing: bool = True,
     ) -> str:
-        """One model call with interruptible pacing + retry/backoff."""
+        """One model call with interruptible pacing, model fallback, and clear errors."""
         sleeper = sleep_fn or time.sleep
-        gap = float(os.environ.get("MODEL_MIN_INTERVAL", "13"))
-        wait = Toolbox._last_call + gap - time.monotonic()
-        if wait > 0:
-            sleeper(wait)
+        if respect_pacing:
+            gap = float(os.environ.get("MODEL_MIN_INTERVAL", "13"))
+            wait = Toolbox._last_call + gap - time.monotonic()
+            if wait > 0:
+                sleeper(wait)
         try:
             if os.environ.get("MODEL_API_KEY", "").strip():
                 return self._call_openai_compatible(prompt, max_tokens, sleeper)
@@ -354,22 +356,37 @@ class Toolbox:
         key = os.environ.get("GEMINI_API_KEY", "").strip()
         if not key:
             raise ModelError("GEMINI_API_KEY is not set")
-        model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        body = json.dumps({
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0.4},
-        }).encode()
-        return self._post(
-            url,
-            body,
-            {"x-goog-api-key": key},
-            lambda d: "".join(
-                p.get("text", "")
-                for p in d["candidates"][0]["content"]["parts"]
-            ),
-            sleep_fn=sleep_fn,
-        )
+        primary = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+        fallbacks = [primary] + [
+            m for m in ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash")
+            if m != primary
+        ]
+        last_err: ModelError | None = None
+        for idx, model in enumerate(fallbacks):
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+            body = json.dumps({
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0.4},
+            }).encode()
+            try:
+                return self._post(
+                    url,
+                    body,
+                    {"x-goog-api-key": key},
+                    lambda d: "".join(
+                        p.get("text", "")
+                        for p in d.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                    ),
+                    sleep_fn=sleep_fn,
+                )
+            except ModelError as e:
+                last_err = e
+                msg = str(e)
+                # Try next model on quota exhaustion (429) or deprecated/unavailable model (404)
+                if idx < len(fallbacks) - 1 and ("429" in msg or "404" in msg):
+                    continue
+                raise
+        raise last_err or ModelError("Gemini request failed")
 
     @staticmethod
     def _post(
@@ -379,9 +396,9 @@ class Toolbox:
         extract,
         sleep_fn: Callable[[float], None] = time.sleep,
     ) -> str:
-        last_err = None
+        last_detail = "unknown error"
         wait = 0.0
-        for _ in range(4):
+        for attempt in range(4):
             if wait:
                 sleep_fn(wait)
             req = urllib.request.Request(
@@ -389,11 +406,25 @@ class Toolbox:
                 headers={"Content-Type": "application/json", **headers})
             try:
                 with urllib.request.urlopen(req, timeout=60) as resp:
-                    return extract(json.loads(resp.read().decode()))
+                    text = extract(json.loads(resp.read().decode()))
+                    if text and str(text).strip():
+                        return str(text)
+                    last_detail = "empty model response"
+                    wait = 2.0
             except urllib.error.HTTPError as e:
-                last_err = e
+                err_body = ""
+                try:
+                    err_body = e.read().decode(errors="replace")[:300]
+                except Exception:
+                    pass
+                detail = err_body.replace("\n", " ").strip()
+                last_detail = f"HTTP {e.code} ({detail[:140]})" if detail else f"HTTP {e.code}"
+                if e.code in (400, 401, 403, 404):
+                    raise ModelError(last_detail)
+                if e.code == 429 and ("PerDay" in err_body or "per day" in err_body.lower() or "limit: 20" in err_body):
+                    raise ModelError(last_detail)
                 wait = 20.0 if e.code == 429 else 3.0
             except (urllib.error.URLError, KeyError, IndexError, TimeoutError) as e:
-                last_err = e
+                last_detail = f"{type(e).__name__}: {e}"
                 wait = 3.0
-        raise ModelError(f"model call failed after retries: {type(last_err).__name__}")
+        raise ModelError(f"model call failed after retries: {last_detail}")
