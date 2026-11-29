@@ -84,6 +84,8 @@ class StudyStore:
                     correct INTEGER NOT NULL,
                     total INTEGER NOT NULL,
                     score_pct REAL NOT NULL,
+                    answers_json TEXT DEFAULT '{}',
+                    missed_json TEXT DEFAULT '[]',
                     created_at TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS chat_sessions (
@@ -108,6 +110,11 @@ class StudyStore:
                 );
                 """
             )
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(quiz_attempts)").fetchall()}
+            if "answers_json" not in cols:
+                conn.execute("ALTER TABLE quiz_attempts ADD COLUMN answers_json TEXT DEFAULT '{}'")
+            if "missed_json" not in cols:
+                conn.execute("ALTER TABLE quiz_attempts ADD COLUMN missed_json TEXT DEFAULT '[]'")
 
     # ---- incremental file cache ---------------------------------------
     def get_cached_file(self, filename: str, sha256: str) -> dict[str, Any] | None:
@@ -356,17 +363,23 @@ class StudyStore:
 
     # ---- quiz monitoring ----------------------------------------------
     def record_quiz_attempt(
-        self, pack_file: str, subject: str, correct: int, total: int
+        self,
+        pack_file: str,
+        subject: str,
+        correct: int,
+        total: int,
+        answers: dict[str, str] | None = None,
+        missed: list[str] | None = None,
     ) -> dict[str, Any]:
         pct = round((correct / total) * 100.0, 1) if total > 0 else 0.0
         now = time.strftime("%Y-%m-%dT%H:%M:%S%z")
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT INTO quiz_attempts (pack_file, subject, correct, total, score_pct, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO quiz_attempts (pack_file, subject, correct, total, score_pct, answers_json, missed_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (pack_file, subject, correct, total, pct, now),
+                (pack_file, subject, correct, total, pct, json.dumps(answers or {}), json.dumps(missed or []), now),
             )
         return {
             "pack_file": pack_file,
@@ -374,8 +387,32 @@ class StudyStore:
             "correct": correct,
             "total": total,
             "score_pct": pct,
+            "answers": answers or {},
+            "missed": missed or [],
             "created_at": now,
         }
+
+    def pack_subject_status(self, pack_file: str) -> dict[str, dict[str, Any]]:
+        """Return latest submitted quiz state per subject for the given pack file."""
+        if not pack_file:
+            return {}
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM quiz_attempts WHERE pack_file = ? ORDER BY id ASC",
+                (pack_file,),
+            ).fetchall()
+        out: dict[str, dict[str, Any]] = {}
+        for r in rows:
+            out[r["subject"]] = {
+                "submitted": True,
+                "correct": int(r["correct"]),
+                "total": int(r["total"]),
+                "score_pct": float(r["score_pct"]),
+                "answers": json.loads(r["answers_json"] or "{}"),
+                "missed": json.loads(r["missed_json"] or "[]"),
+                "created_at": r["created_at"],
+            }
+        return out
 
     def quiz_summary(self, limit: int = 20) -> dict[str, Any]:
         with self._connect() as conn:

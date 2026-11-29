@@ -93,6 +93,73 @@ class TestWorkspaceAndContextManagement(unittest.TestCase):
         self.assertEqual(inferred["ep-cae1.md"], "EP")
         self.assertEqual(inferred["scan-extra.txt"], "EP")
 
+    def test_per_subject_quiz_submission_memory_and_ai_catchup(self):
+        import json
+        import socket
+        import threading
+        import time
+        import urllib.request
+        from unittest.mock import patch
+        from studypilot.dashboard import serve_dashboard
+        from tools import Toolbox
+
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+
+        tmp = Path(tempfile.mkdtemp())
+        inbox = tmp / "inbox"
+        out = tmp / "output"
+        inbox.mkdir()
+        (inbox / "ep.md").write_text("# Lasers\nStimulated emission.\n", encoding="utf-8")
+        (inbox / "las.md").write_text("# Matrices\nDeterminants.\n", encoding="utf-8")
+        packs_dir = out / "packs"
+        packs_dir.mkdir(parents=True)
+        (packs_dir / "2026-11-29.md").write_text(
+            "# Revision pack - 2026-11-29\n\n"
+            "# EP\n\n## Quiz\n1. Laser emission?\nA) Spontaneous\nB) Stimulated\nC) Absorption\nD) Heat\n[answer: B]\n\n"
+            "# LAS\n\n## Quiz\n1. Identity matrix trace?\nA) 0\nB) 1\nC) n\nD) -1\n[answer: C]\n",
+            encoding="utf-8",
+        )
+        cfg = RunConfig(inbox=inbox, output=out, exam_date="2026-12-10", watch=False, serve=True, port=port, no_pack=True)
+        StudyPilotEngine(cfg).run_once()
+        threading.Thread(target=serve_dashboard, args=(cfg,), daemon=True).start()
+        base = f"http://127.0.0.1:{port}"
+        for _ in range(25):
+            try:
+                with urllib.request.urlopen(base + "/api/pack", timeout=3):
+                    break
+            except Exception:
+                time.sleep(0.1)
+
+        # Submit ONLY EP quiz -> LAS must stay unsubmitted/pending
+        req = urllib.request.Request(
+            base + "/api/quiz/submit",
+            data=json.dumps({"file": "2026-11-29.md", "subject": "EP", "answers": {"0": "B"}}).encode(),
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=5) as r:
+            sub_res = json.loads(r.read().decode())
+        self.assertEqual(sub_res["updated_subjects"], ["EP"])
+        self.assertIn("EP", sub_res["subject_status"])
+        self.assertNotIn("LAS", sub_res["subject_status"])
+        self.assertEqual(sub_res["subject_status"]["EP"]["answers"]["0"], "B")
+
+        # Verify catchup knows EP is submitted and LAS is pending
+        with patch.object(Toolbox, "call_model", return_value="Review LAS Matrices before attempting the LAS quiz."):
+            c_req = urllib.request.Request(
+                base + "/api/quiz/catchup",
+                data=json.dumps({"file": "2026-11-29.md"}).encode(),
+                method="POST",
+                headers={"Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(c_req, timeout=5) as cr:
+                c_res = json.loads(cr.read().decode())
+        self.assertEqual(c_res["pending"], ["LAS"])
+        self.assertTrue(c_res["submitted"][0].startswith("EP"))
+        self.assertIn("LAS", c_res["catchup_md"])
+
 
 if __name__ == "__main__":
     unittest.main()

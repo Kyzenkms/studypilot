@@ -633,6 +633,15 @@ async function refresh() {
   lastPhase = st.phase;
 }
 
+let currentCatchup = null;
+
+function setSubjFilter(subj) {
+  activeSubjFilter = subj;
+  deckIndex = 0;
+  deckFlipped = false;
+  renderPack();
+}
+
 function renderPack() {
   const area = document.getElementById('packArea');
   if (!currentPack || !currentPack.subjects || !currentPack.subjects.length) {
@@ -640,16 +649,34 @@ function renderPack() {
     return;
   }
   const subs = currentPack.subjects;
+  const stMap = currentPack.subject_status || {};
+  const submittedNames = subs.filter(s => stMap[s.subject] && stMap[s.subject].submitted).map(s => s.subject);
+  const pendingNames = subs.filter(s => !(stMap[s.subject] && stMap[s.subject].submitted)).map(s => s.subject);
   const shown = activeSubjFilter === 'ALL' ? subs : subs.filter(s => s.subject === activeSubjFilter);
   const allCards = [];
   shown.forEach(s => (s.flashcards||[]).forEach(c => allCards.push({subj: s.subject, q: c.q, a: c.a})));
 
-  let html = `<div class="box-head"><h2>Daily Study Pack (${esc(currentPack.file)})</h2><div style="display:flex;gap:6px;flex-wrap:wrap">`;
-  html += `<button class="btn-sm ${activeSubjFilter==='ALL'?'btn-primary':'btn-secondary'}" onclick="activeSubjFilter='ALL';deckIndex=0;renderPack()">All (${subs.length})</button>`;
+  let html = `<div class="box-head"><div><h2 style="margin:0">Daily Study Pack (${esc(currentPack.file)})</h2><div style="font-size:12px;color:var(--muted);margin-top:3px">Submitted: <strong class="num" style="color:var(--lime)">${submittedNames.length}/${subs.length}</strong> &middot; Pending: <strong class="num" style="color:var(--amber)">${pendingNames.length}</strong></div></div><button class="btn-primary btn-sm" id="btnCatchup" onclick="runCatchup()">AI Catch-Up Briefing</button></div>`;
+
+  // Submitted vs Pending + AI Catchup container
+  html += `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;padding:10px 12px;background:var(--bg);border:1px solid var(--border);border-radius:9px;font-size:12.5px">`;
+  html += `<div><span style="color:var(--muted)">Submitted:</span> ${submittedNames.length ? submittedNames.map(n=>`<span class="pill ok" style="margin-right:4px">${esc(n)} ${esc(stMap[n].correct)}/${esc(stMap[n].total)}</span>`).join('') : '<span style="color:var(--muted)">none yet</span>'}</div>`;
+  html += `<div><span style="color:var(--muted)">Pending:</span> ${pendingNames.length ? pendingNames.map(n=>`<span class="pill warn" style="margin-right:4px">${esc(n)}</span>`).join('') : '<span class="pill ok">all complete</span>'}</div>`;
+  html += `</div>`;
+
+  if (currentCatchup) {
+    html += `<div style="background:var(--teal-dim);border:1px solid rgba(79,209,181,0.3);border-radius:10px;padding:12px 14px;margin-bottom:16px"><div class="box-head" style="margin-bottom:6px"><strong style="color:var(--teal);font-size:13px">AI Catch-Up Coaching (${esc((currentCatchup.pending||[]).length)} pending, ${esc((currentCatchup.weak||[]).length)} to strengthen)</strong><button class="btn-secondary btn-sm" onclick="currentCatchup=null;renderPack()">Hide</button></div><pre style="max-height:280px">${esc(currentCatchup.catchup_md)}</pre></div>`;
+  }
+
+  // Subject filter pills with live submitted/pending badge
+  html += `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px">`;
+  html += `<button class="btn-sm ${activeSubjFilter==='ALL'?'btn-primary':'btn-secondary'}" data-subj="ALL" onclick="setSubjFilter(this.dataset.subj)">All (${subs.length})</button>`;
   subs.forEach(s => {
-    html += `<button class="btn-sm ${activeSubjFilter===s.subject?'btn-primary':'btn-secondary'}" onclick="activeSubjFilter='${esc(s.subject)}';deckIndex=0;renderPack()">${esc(s.subject)}</button>`;
+    const sst = stMap[s.subject];
+    const tag = sst && sst.submitted ? ` · ${sst.correct}/${sst.total}` : ' · Pending';
+    html += `<button class="btn-sm ${activeSubjFilter===s.subject?'btn-primary':'btn-secondary'}" data-subj="${esc(s.subject)}" onclick="setSubjFilter(this.dataset.subj)">${esc(s.subject)}${esc(tag)}</button>`;
   });
-  html += `</div></div>`;
+  html += `</div>`;
 
   if (allCards.length) {
     if (deckIndex >= allCards.length) deckIndex = 0;
@@ -665,25 +692,43 @@ function renderPack() {
   }
   window.allCardsCount = Math.max(1, allCards.length);
 
-  let totalQuiz = 0;
+  // Per-subject isolated workspace panel + per-subject quiz submission
   shown.forEach((sub) => {
     const si = subs.indexOf(sub);
-    html += `<h3 style="font-size:14.5px;margin:18px 0 8px">${esc(sub.subject)}</h3>`;
+    const sst = stMap[sub.subject];
+    const savedAns = (sst && sst.answers) || {};
+    const statusPill = sst && sst.submitted
+      ? `<span class="pill ok">Submitted &middot; ${esc(sst.correct)}/${esc(sst.total)} (${esc(sst.score_pct)}%)</span>`
+      : `<span class="pill warn">Not Submitted</span>`;
+
+    html += `<div style="border:1px solid var(--border);background:var(--bg);border-radius:10px;padding:14px 16px;margin-bottom:14px">`;
+    html += `<div class="box-head" style="margin-bottom:10px"><h3 style="font-size:15px;margin:0">${esc(sub.subject)}</h3>${statusPill}</div>`;
     if (sub.note) html += `<p style="color:var(--muted);font-size:12.5px;margin:0 0 10px">${esc(sub.note)}</p>`;
     if ((sub.flashcards||[]).length) {
-      html += `<details style="margin-bottom:12px"><summary style="cursor:pointer;font-size:12.5px;color:var(--teal);font-weight:600">All flashcards (${sub.flashcards.length})</summary><div class="fc-grid" style="margin-top:8px">`;
+      html += `<details style="margin-bottom:12px"><summary style="cursor:pointer;font-size:12.5px;color:var(--teal);font-weight:600">Flashcards (${sub.flashcards.length})</summary><div class="fc-grid" style="margin-top:8px">`;
       sub.flashcards.forEach(c => { html += `<div class="fc" onclick="this.classList.toggle('open')"><div class="q">${esc(c.q)}</div><div class="a">${esc(c.a)}</div></div>`; });
       html += `</div></details>`;
     }
-    (sub.quiz||[]).forEach((q, qi) => {
-      totalQuiz++;
-      html += `<div class="mcq"><div><strong>Q${qi+1}.</strong> ${esc(q.question)}</div>`;
-      for (const [k, v] of Object.entries(q.options)) html += `<label class="opt"><input type="radio" name="q_${si}_${qi}" value="${esc(k)}"> ${esc(k)}) ${esc(v)}</label>`;
-      html += `<div id="fb_${si}_${qi}" style="font-size:12.5px;margin-top:4px"></div></div>`;
-    });
+    const quizzes = sub.quiz || [];
+    if (quizzes.length) {
+      quizzes.forEach((q, qi) => {
+        const prevChoice = String(savedAns[String(qi)] || '').toUpperCase();
+        html += `<div class="mcq"><div><strong>Q${qi+1}.</strong> ${esc(q.question)}</div>`;
+        for (const [k, v] of Object.entries(q.options)) {
+          const chk = prevChoice === k.toUpperCase() ? ' checked' : '';
+          html += `<label class="opt"><input type="radio" name="q_${si}_${qi}" value="${esc(k)}"${chk}> ${esc(k)}) ${esc(v)}</label>`;
+        }
+        let fbHtml = '';
+        if (sst && sst.submitted && q.answer) {
+          const ok = prevChoice === q.answer.toUpperCase();
+          fbHtml = `<div style="font-size:12.5px;margin-top:4px;color:${ok?'var(--lime)':'var(--red)'}">${ok ? 'Correct!' : `Correct answer: ${esc(q.answer)}`}</div>`;
+        }
+        html += `${fbHtml}</div>`;
+      });
+      html += `<div style="margin-top:10px;display:flex;align-items:center;gap:10px"><button class="btn-primary btn-sm" data-subj="${esc(sub.subject)}" data-si="${si}" onclick="submitSubjectQuiz(this.dataset.subj, Number(this.dataset.si))">${sst && sst.submitted ? 'Resubmit' : 'Submit'} ${esc(sub.subject)} Quiz</button></div>`;
+    }
+    html += `</div>`;
   });
-  if (totalQuiz > 0) html += `<button class="btn-primary" style="margin-top:12px" onclick="submitQuiz()">Submit Quiz &amp; Update SM-2 Mastery</button>`;
-  html += `<div id="quizRes" style="margin-top:10px;font-size:13.5px"></div>`;
   area.innerHTML = html;
 }
 
@@ -692,26 +737,41 @@ async function loadPack() {
   renderPack();
 }
 
-async function submitQuiz() {
+async function submitSubjectQuiz(subjectName, si) {
   if (!currentPack || !currentPack.subjects) return;
+  const sub = currentPack.subjects[si];
+  if (!sub) return;
   const answers = {};
-  currentPack.subjects.forEach((sub, si) => {
-    (sub.quiz||[]).forEach((q, qi) => {
-      const sel = document.querySelector(`input[name="q_${si}_${qi}"]:checked`);
-      const val = sel ? sel.value : '';
-      if (sel) answers[`${si}:${qi}`] = val;
-      const fb = document.getElementById(`fb_${si}_${qi}`);
-      if (fb && q.answer) {
-        const ok = val.toUpperCase() === q.answer.toUpperCase();
-        fb.style.color = ok ? 'var(--lime)' : 'var(--red)';
-        fb.textContent = ok ? 'Correct!' : `Correct answer: ${q.answer}`;
-      }
-    });
+  (sub.quiz||[]).forEach((q, qi) => {
+    const sel = document.querySelector(`input[name="q_${si}_${qi}"]:checked`);
+    if (sel) answers[String(qi)] = sel.value;
   });
-  const r = await (await fetch('/api/quiz/submit', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({file:currentPack.file, answers})})).json();
-  document.getElementById('quizRes').innerHTML = `<strong>Score: ${esc(r.correct)}/${esc(r.total)}</strong> — SM-2 mastery updated.`;
-  toast(`Quiz graded: ${r.correct}/${r.total}`);
+  const r = await (await fetch('/api/quiz/submit', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({file:currentPack.file, subject:subjectName, answers}),
+  })).json();
+  currentPack.subject_status = r.subject_status || currentPack.subject_status;
+  toast(`${subjectName} graded: ${r.correct}/${r.total}`);
+  renderPack();
   refresh();
+}
+
+async function runCatchup() {
+  const btn = document.getElementById('btnCatchup');
+  if (btn) { btn.disabled = true; btn.textContent = 'Generating Catch-Up...'; }
+  try {
+    const r = await (await fetch('/api/quiz/catchup', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({file: currentPack ? currentPack.file : ''}),
+    })).json();
+    currentCatchup = r;
+    toast('AI Catch-Up Briefing ready');
+    renderPack();
+  } finally {
+    if (btn) { btn.disabled = false; }
+  }
 }
 
 async function loadChatSessions() {
